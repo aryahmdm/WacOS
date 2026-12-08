@@ -249,6 +249,8 @@ Fair question for anything that replaces your taskbar. You don't have to trust t
     and the country code from your Windows region.
   - `suggestqueries.google.com`: Spotlight suggestions. Receives what you type in Spotlight and your language, as
     you type. On by default; `spotlight_google=0` in `%APPDATA%\Shell\ajustes.txt` turns it off.
+  - `lrclib.net`, `music.youtube.com` and `music.163.com`: lyrics lookup. Receives the current song title
+    and artist when lyrics are enabled and a local lyric file or cached result is unavailable.
   - `api.github.com` (the latest release of renzyxreal/WacOS), or `gitlab.com` (`atualizacao.json` on `main`)
     when GitHub can't be reached: updates. The shell checks 90 seconds after it starts and every
     6 hours (turning off the update notification doesn't stop the check), and so do the Software Update page and
