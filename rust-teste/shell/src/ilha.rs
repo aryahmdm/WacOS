@@ -8251,6 +8251,14 @@ unsafe fn draw_content(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, m: Mo
         }
         Mode::Media | Mode::Timer => {
             if m == Mode::Media {
+                if notch() && !st.t_run {
+                    let letra = letra_texto();
+                    if !letra.is_empty() {
+                        text(dc, br, &letra, &f.sub_c, rf(wing_l + 2.0, b.top, wing_r, b.top + closed_h), WHITE);
+                        draw_priv_dot(dc, br, closed_box);
+                        return;
+                    }
+                }
                 // com o mascote: ele de fones ao lado da capa, balançando a cabeça (como no vídeo)
                 let mut ax = wing_l;
                 if ia().mascote {
