@@ -1978,13 +1978,12 @@ fn draw_sidebar(c0: &Ctx, pal: &Pal, hh: f32) {
     // conta (no topo, como "Iniciar sessão com sua Conta Apple")
     if a().search.is_empty() {
         let inf = sistema::about();
-        // mesma coluna dos ícones da lista (centro = ícone) e o nome começa onde começa o texto dos itens
+        // avatar maior (38 pt, como no Ajustes do macOS), alinhado à esquerda dos itens da barra lateral
         let row_l = if tahoe && !golden() { 13.0 } else { 10.0 };
-        let icon_cx = row_l + 8.0 + 10.0;
-        let text_x = icon_cx + 10.0 + 8.0;
+        let ra = 19.0;
+        let mc = pt(row_l + 6.0 + ra, y + ACCOUNT_H / 2.0);
+        let text_x = mc.x + ra + 10.0;
         let ar = rf(10.0, y, m.side_w - 10.0, y + ACCOUNT_H);
-        let mc = pt(icon_cx, y + ACCOUNT_H / 2.0);
-        let ra = 11.0;
         unsafe {
             match account_picture() {
                 Some(pic) if push_ellipse(c, mc, ra) => {
