@@ -518,6 +518,33 @@ static KEY_CMDS: &[KeyCmd] = &[
     KeyCmd { id: 5132, label: "Iniciar Depuração", shortcut: "F5", keys: &[0x74] },
     KeyCmd { id: 5133, label: "Executar sem Depurar", shortcut: "Ctrl+F5", keys: &[CTRL, 0x74] },
     KeyCmd { id: 5134, label: "Barra Lateral", shortcut: "Ctrl+B", keys: &[CTRL, k(b'B')] },
+    // Zen Browser / Firefox (atalhos reais do Gecko no Windows)
+    KeyCmd { id: 5138, label: "Nova Janela Privativa", shortcut: "Ctrl+Shift+P", keys: &[CTRL, SHIFT, k(b'P')] },
+    KeyCmd { id: 5140, label: "Alternar Barra Lateral", shortcut: "Ctrl+Alt+S", keys: &[CTRL, ALT, k(b'S')] },
+    KeyCmd { id: 5141, label: "Divisão em Grade", shortcut: "Ctrl+Alt+G", keys: &[CTRL, ALT, k(b'G')] },
+    KeyCmd { id: 5142, label: "Divisão Vertical", shortcut: "Ctrl+Alt+V", keys: &[CTRL, ALT, k(b'V')] },
+    KeyCmd { id: 5143, label: "Divisão Horizontal", shortcut: "Ctrl+Alt+H", keys: &[CTRL, ALT, k(b'H')] },
+    KeyCmd { id: 5144, label: "Desfazer Divisão", shortcut: "Ctrl+Alt+U", keys: &[CTRL, ALT, k(b'U')] },
+    KeyCmd { id: 5145, label: "Próximo Espaço", shortcut: "Ctrl+Alt+→", keys: &[CTRL, ALT, 0x27] },
+    KeyCmd { id: 5146, label: "Espaço Anterior", shortcut: "Ctrl+Alt+←", keys: &[CTRL, ALT, 0x25] },
+    KeyCmd { id: 5147, label: "Espaço 1", shortcut: "Alt+1", keys: &[ALT, k(b'1')] },
+    KeyCmd { id: 5148, label: "Espaço 2", shortcut: "Alt+2", keys: &[ALT, k(b'2')] },
+    KeyCmd { id: 5149, label: "Espaço 3", shortcut: "Alt+3", keys: &[ALT, k(b'3')] },
+    KeyCmd { id: 5150, label: "Mostrar Todo o Histórico", shortcut: "Ctrl+Shift+H", keys: &[CTRL, SHIFT, k(b'H')] },
+    KeyCmd { id: 5151, label: "Extensões e Temas", shortcut: "Ctrl+Shift+A", keys: &[CTRL, SHIFT, k(b'A')] },
+    // Figma
+    KeyCmd { id: 5160, label: "Novo Arquivo de Design", shortcut: "Ctrl+N", keys: &[CTRL, k(b'N')] },
+    KeyCmd { id: 5161, label: "Duplicar", shortcut: "Ctrl+D", keys: &[CTRL, k(b'D')] },
+    KeyCmd { id: 5162, label: "Agrupar Seleção", shortcut: "Ctrl+G", keys: &[CTRL, k(b'G')] },
+    KeyCmd { id: 5163, label: "Desagrupar Seleção", shortcut: "Ctrl+Shift+G", keys: &[CTRL, SHIFT, k(b'G')] },
+    KeyCmd { id: 5164, label: "Adicionar Layout Automático", shortcut: "Shift+A", keys: &[SHIFT, k(b'A')] },
+    KeyCmd { id: 5165, label: "Criar Componente", shortcut: "Ctrl+Alt+K", keys: &[CTRL, ALT, k(b'K')] },
+    KeyCmd { id: 5166, label: "Mostrar/Ocultar UI", shortcut: "Ctrl+\\", keys: &[CTRL, 0xDC] },
+    KeyCmd { id: 5167, label: "Grade de Pixels", shortcut: "Shift+'", keys: &[SHIFT, 0xDE] },
+    KeyCmd { id: 5168, label: "Ajustar Zoom", shortcut: "Shift+1", keys: &[SHIFT, k(b'1')] },
+    KeyCmd { id: 5169, label: "Trazer para a Frente", shortcut: "]", keys: &[0xDD] },
+    KeyCmd { id: 5170, label: "Enviar para Trás", shortcut: "[", keys: &[0xDB] },
+    KeyCmd { id: 5171, label: "Ações Rápidas…", shortcut: "Ctrl+/", keys: &[CTRL, 0xBF] },
 ];
 fn kc(id: i32) -> Item {
     KEY_CMDS.iter().find(|k| k.id == id).map(|k| Item::new(tr(k.label), id).shortcut(k.shortcut)).unwrap_or_default()
@@ -2807,6 +2834,36 @@ static SPOTIFY: &[MenuDef] = &[
     MenuDef { title: "Janela", ids: &[] },
     MenuDef { title: "Ajuda", ids: &[] },
 ];
+static ZEN: &[MenuDef] = &[
+    MenuDef { title: "Arquivo", ids: &[1020, 1001, 5138, 0, 5003, 5004, 0, 5006, 5005, 5007, 0, 1005] },
+    MenuDef { title: "Editar", ids: &[1010, 1011, 0, 1012, 1013, 1014, 1015, 0, 1016] },
+    MenuDef { title: "Visualizar", ids: &[5140, 0, 5141, 5142, 5143, 5144, 0, 5011, 5012, 5013, 0, 5014, 5015, 5016, 5017] },
+    MenuDef { title: "Espaços", ids: &[5145, 5146, 0, 5147, 5148, 5149] },
+    MenuDef { title: "Histórico", ids: &[5020, 1040, 1041, 0, 5002, 0, 5150, 5022] },
+    MenuDef { title: "Favoritos", ids: &[5030, 0, 5031, 5032, 0, 5010] },
+    MenuDef { title: "Ferramentas", ids: &[5050, 5151, 0, 5018, 5019, 0, 1051] },
+    MenuDef { title: "Janela", ids: &[5040, 5041] },
+    MenuDef { title: "Ajuda", ids: &[5060] },
+];
+static FIREFOX: &[MenuDef] = &[
+    MenuDef { title: "Arquivo", ids: &[1020, 1001, 5138, 0, 5003, 5004, 0, 5006, 5005, 5007, 0, 1005] },
+    MenuDef { title: "Editar", ids: &[1010, 1011, 0, 1012, 1013, 1014, 1015, 0, 1016] },
+    MenuDef { title: "Visualizar", ids: &[5010, 0, 5011, 5012, 5013, 0, 5014, 5015, 5016, 5017] },
+    MenuDef { title: "Histórico", ids: &[5020, 1040, 1041, 0, 5002, 0, 5150, 5022] },
+    MenuDef { title: "Favoritos", ids: &[5030, 0, 5031, 5032] },
+    MenuDef { title: "Ferramentas", ids: &[5050, 5151, 0, 5018, 5019, 0, 1051] },
+    MenuDef { title: "Janela", ids: &[5040, 5041] },
+    MenuDef { title: "Ajuda", ids: &[5060] },
+];
+static FIGMA: &[MenuDef] = &[
+    MenuDef { title: "Arquivo", ids: &[5160, 1020, 0, 1004, 0, 5006] },
+    MenuDef { title: "Editar", ids: &[1010, 5070, 0, 1012, 1013, 1014, 5161, 1015, 0, 1016] },
+    MenuDef { title: "Visualizar", ids: &[5166, 5167, 0, 5168, 5015, 5016, 5017] },
+    MenuDef { title: "Objeto", ids: &[5162, 5163, 0, 5164, 5165] },
+    MenuDef { title: "Organizar", ids: &[5169, 5170] },
+    MenuDef { title: "Janela", ids: &[5040, 5041] },
+    MenuDef { title: "Ajuda", ids: &[5171] },
+];
 static VSCODE: &[MenuDef] = &[
     MenuDef { title: "Arquivo", ids: &[5120, 5121, 0, 1002, 0, 1004, 5122, 0, 5123] },
     MenuDef { title: "Editar", ids: &[1010, 1011, 0, 1012, 1013, 1014, 0, 1016, 5124, 0, 5125] },
@@ -2841,11 +2898,14 @@ fn app_menus(app: Option<&App>) -> Option<&'static [MenuDef]> {
     }
     let n = path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
     match n.as_str() {
-        "chrome.exe" | "msedge.exe" | "brave.exe" | "vivaldi.exe" => Some(BROWSER),
+        "zen.exe" => Some(ZEN),
+        "firefox.exe" | "librewolf.exe" | "waterfox.exe" | "floorp.exe" => Some(FIREFOX),
+        "chrome.exe" | "msedge.exe" | "brave.exe" | "vivaldi.exe" | "opera.exe" | "arc.exe" | "thorium.exe" | "helium.exe" | "whale.exe" => Some(BROWSER),
+        "figma.exe" => Some(FIGMA),
         "discord.exe" | "discordptb.exe" | "discordcanary.exe" => Some(DISCORD),
-        "claude.exe" => Some(ELECTRON),
+        "claude.exe" | "notion.exe" | "obsidian.exe" | "slack.exe" | "telegram.exe" | "orca.exe" => Some(ELECTRON),
         "spotify.exe" => Some(SPOTIFY),
-        "code.exe" | "cursor.exe" | "code - insiders.exe" => Some(VSCODE),
+        "code.exe" | "cursor.exe" | "code - insiders.exe" | "windsurf.exe" | "antigravity.exe" | "zed.exe" => Some(VSCODE),
         _ if n.contains("whatsapp") => Some(WHATSAPP),
         _ => None,
     }
