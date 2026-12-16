@@ -1626,3 +1626,4 @@
 { L"Trazer para a Frente", L"前面へ移動" },
 { L"Enviar para Trás", L"背面へ移動" },
 { L"Ações Rápidas…", L"クイックアクション…" },
+{ L"Marcadores", L"ブックマーク" },

@@ -1617,3 +1617,4 @@
 { L"Trazer para a Frente", L"Bring Forward" },
 { L"Enviar para Trás", L"Send Backward" },
 { L"Ações Rápidas…", L"Quick Actions…" },
+{ L"Marcadores", L"Bookmarks" },

@@ -1721,3 +1721,4 @@
 { L"Trazer para a Frente", L"Avancer" },
 { L"Enviar para Trás", L"Reculer" },
 { L"Ações Rápidas…", L"Actions rapides…" },
+{ L"Marcadores", L"Marque-pages" },

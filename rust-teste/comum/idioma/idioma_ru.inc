@@ -1725,3 +1725,4 @@
 { L"Trazer para a Frente", L"Переместить вперёд" },
 { L"Enviar para Trás", L"Переместить назад" },
 { L"Ações Rápidas…", L"Быстрые действия…" },
+{ L"Marcadores", L"Закладки" },

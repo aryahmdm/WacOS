@@ -2265,3 +2265,4 @@
 { L"Trazer para a Frente", L"Öne Getir" },
 { L"Enviar para Trás", L"Arkaya Gönder" },
 { L"Ações Rápidas…", L"Hızlı İşlemler…" },
+{ L"Marcadores", L"Yer İmleri" },

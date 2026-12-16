@@ -3508,3 +3508,4 @@
 { L"Trazer para a Frente", L"Preniesť dopredu" },
 { L"Enviar para Trás", L"Posunúť dozadu" },
 { L"Ações Rápidas…", L"Rýchle akcie…" },
+{ L"Marcadores", L"Záložky" },

@@ -1661,3 +1661,4 @@
 { L"Trazer para a Frente", L"Đưa lên trước" },
 { L"Enviar para Trás", L"Đưa ra sau" },
 { L"Ações Rápidas…", L"Tác vụ nhanh…" },
+{ L"Marcadores", L"Dấu trang" },

@@ -1959,3 +1959,4 @@
 { L"Trazer para a Frente", L"إحضار للأمام" },
 { L"Enviar para Trás", L"إرسال للخلف" },
 { L"Ações Rápidas…", L"إجراءات سريعة…" },
+{ L"Marcadores", L"الإشارات المرجعية" },

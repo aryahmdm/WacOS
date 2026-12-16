@@ -1721,3 +1721,4 @@
 { L"Trazer para a Frente", L"Przesuń do przodu" },
 { L"Enviar para Trás", L"Przesuń do tyłu" },
 { L"Ações Rápidas…", L"Szybkie akcje…" },
+{ L"Marcadores", L"Zakładki" },

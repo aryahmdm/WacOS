@@ -1998,3 +1998,4 @@
 { L"Trazer para a Frente", L"上移一层" },
 { L"Enviar para Trás", L"下移一层" },
 { L"Ações Rápidas…", L"快捷操作…" },
+{ L"Marcadores", L"书签" },

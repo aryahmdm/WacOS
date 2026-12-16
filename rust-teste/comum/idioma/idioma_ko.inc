@@ -1721,3 +1721,4 @@
 { L"Trazer para a Frente", L"앞으로 가져오기" },
 { L"Enviar para Trás", L"뒤로 보내기" },
 { L"Ações Rápidas…", L"빠른 작업…" },
+{ L"Marcadores", L"북마크" },

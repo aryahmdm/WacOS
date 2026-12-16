@@ -3795,3 +3795,4 @@
 { L"Trazer para a Frente", L"上移一層" },
 { L"Enviar para Trás", L"下移一層" },
 { L"Ações Rápidas…", L"快速動作…" },
+{ L"Marcadores", L"書籤" },

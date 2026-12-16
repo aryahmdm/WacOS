@@ -1721,3 +1721,4 @@
 { L"Trazer para a Frente", L"Nach vorne bringen" },
 { L"Enviar para Trás", L"Nach hinten senden" },
 { L"Ações Rápidas…", L"Schnellaktionen…" },
+{ L"Marcadores", L"Lesezeichen" },

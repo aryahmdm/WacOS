@@ -1721,3 +1721,4 @@
 { L"Trazer para a Frente", L"Traer adelante" },
 { L"Enviar para Trás", L"Enviar atrás" },
 { L"Ações Rápidas…", L"Acciones rápidas…" },
+{ L"Marcadores", L"Marcadores" },
