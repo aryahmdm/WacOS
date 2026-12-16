@@ -1,6 +1,7 @@
-//! limites.cpp: janelas comuns podem cobrir a barra de menus e o Dock ao serem movidas pelo usuário; só saem dos
-//! limites físicos do monitor. A área de trabalho reservada continua sendo usada pela maximização. Janelas novas que
-//! aparecem fora do monitor voltam direto, e as maximizadas que ignoram a área reservada voltam para ela (issue #24).
+//! limites.cpp: a barra de menus no topo é uma linha que as janelas não cruzam (como no Mac); ao soltar uma janela, ou
+//! quando uma janela nova aparece sob a barra de menus ou fora do monitor, ela volta para baixo da barra (deslizando,
+//! ~0,18 s; a janela nova vai direto). Sobre o Dock, janelas arrastadas mantêm a posição escolhida pelo usuário.
+//! Maximizadas que ignoram a área reservada voltam para ela (issue #24).
 #![allow(dead_code)]
 
 use std::collections::HashMap;
@@ -184,23 +185,37 @@ fn clamp(h: HWND, na_hora: bool) {
         if w_ < 120 || hh < 80 {
             return;
         }
-        // Uma janela arrastada pode ficar parcialmente fora da tela. Enquanto o título continuar
-        // acessível em qualquer monitor, preserve exatamente a posição escolhida pelo usuário.
+        let min_top = mon.top + if com_titulo { crate::menubar::reserved_on(hm) } else { 0 };
+        // Uma janela arrastada pode ficar parcialmente fora da tela (inclusive sobre o Dock).
+        // Janelas com barra de título não devem ficar escondidas atrás da barra de menus no topo;
+        // janelas sem barra de título (jogos e apps sem borda) continuam livres sob ela (#509).
         let title = RECT { bottom: vis.top + GetSystemMetricsForDpi(SM_CYCAPTION, GetDpiForWindow(h)).max(32), ..vis };
+        let title_hm = MonitorFromRect(&title, MONITOR_DEFAULTTONULL);
         let mut title_monitor = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if GetMonitorInfoW(MonitorFromRect(&title, MONITOR_DEFAULTTONULL), &mut title_monitor).as_bool()
-            && title_reachable(&title, &title_monitor.rcMonitor)
-        {
-            return;
+        let title_on_monitor = GetMonitorInfoW(title_hm, &mut title_monitor).as_bool();
+        if title_on_monitor {
+            let usable = usable_bounds(title_monitor.rcMonitor, crate::menubar::reserved_on(title_hm), com_titulo);
+            if (!com_titulo || vis.top >= usable.top) && title_reachable(&title, &usable) {
+                return;
+            }
         }
-        // O Dock e a barra de menus ficam sobre a tela como superfícies próprias. Eles definem a
-        // área de maximização, mas não devem puxar nem redimensionar uma janela que o usuário moveu.
-        // Só recuamos quando o quadro sai do monitor físico, mantendo a janela inteira e seu tamanho.
-        let (dx, dy) = (
-            keep_inside_monitor(vis.left, vis.right, mon.left, mon.right),
-            keep_inside_monitor(vis.top, vis.bottom, mon.top, mon.bottom),
-        );
-        if dy == 0 && dx == 0 {
+        // Se apenas o topo de uma janela com barra de título entrou atrás da barra de menus
+        // (título continua acessível na horizontal), desce só o suficiente para aparecer abaixo dela.
+        let horiz_ok = title_on_monitor && title.right.min(title_monitor.rcMonitor.right) - title.left.max(title_monitor.rcMonitor.left) >= 64;
+        let (dx, dy) = if com_titulo && vis.top < min_top && horiz_ok {
+            (0, min_top - vis.top)
+        } else {
+            (
+                keep_inside_monitor(vis.left, vis.right, mon.left, mon.right),
+                keep_inside_monitor(vis.top, vis.bottom, min_top, mon.bottom),
+            )
+        };
+        let mut new_h = hh;
+        let resizable = GetWindowLongW(h, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0 || mac;
+        if com_titulo && dy > 0 && vis.top + dy + new_h > mon.bottom && resizable {
+            new_h = (mon.bottom - (vis.top + dy)).max(80);
+        }
+        if dy == 0 && dx == 0 && new_h == hh {
             return;
         }
         {
@@ -210,7 +225,13 @@ fn clamp(h: HWND, na_hora: bool) {
             }
             sl.push(h.0 as isize);
         }
-        let to = RECT { left: wr.left + dx, top: wr.top + dy, right: wr.right + dx, bottom: wr.bottom + dy };
+        let (bt, bb) = (vis.top - wr.top, wr.bottom - vis.bottom);
+        let to = RECT {
+            left: wr.left + dx,
+            top: wr.top + dy,
+            right: wr.right + dx,
+            bottom: wr.top + dy + new_h + bt + bb,
+        };
         let msg_move = RegisterWindowMessageW(w!("MacJanelaMover"));
         let mut ok = 0usize;
         // a DLL das janelas só sabe deslizar na vertical: na horizontal a janela anda pela thread
@@ -225,6 +246,13 @@ fn clamp(h: HWND, na_hora: bool) {
         }
         log!("limites: {} voltando para dentro do monitor{} (dx {dx}, dy {dy})", shell::class_name(h), if na_hora { " na hora" } else { "" });
     }
+}
+fn usable_bounds(monitor: RECT, menu_reserved: i32, com_titulo: bool) -> RECT {
+    let mut usable = monitor;
+    if com_titulo {
+        usable.top += menu_reserved;
+    }
+    usable
 }
 fn title_reachable(title: &RECT, monitor: &RECT) -> bool {
     title.right.min(monitor.right) - title.left.max(monitor.left) >= 64
@@ -245,7 +273,7 @@ fn keep_inside_monitor(start: i32, end: i32, min: i32, max: i32) -> i32 {
 }
 #[cfg(test)]
 mod tests {
-    use super::{keep_inside_monitor, title_reachable, RECT};
+    use super::{keep_inside_monitor, title_reachable, usable_bounds, RECT};
 
     #[test]
     fn partially_offscreen_windows_keep_the_user_position() {
@@ -306,6 +334,23 @@ mod tests {
         let wa = super::RECT { left: 0, top: 28, right: 1920, bottom: 1008 };
         assert_eq!(super::decide_maximized_action(false, 60, wa, wa, mon, 10), super::MaxAction::Ignore);
         assert_eq!(super::decide_maximized_action(false, -8, mon, mon, mon, 10), super::MaxAction::Ignore);
+    }
+
+    #[test]
+    fn captioned_window_under_menu_bar_moves_below_it() {
+        let monitor = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let usable = usable_bounds(monitor, 36, true);
+        assert!(!title_reachable(&RECT { left: 0, top: 0, right: 416, bottom: 32 }, &usable));
+        assert_eq!(keep_inside_monitor(0, 1032, usable.top, monitor.bottom), 36);
+        assert!(title_reachable(&RECT { left: 0, top: 36, right: 416, bottom: 68 }, &usable));
+    }
+
+    #[test]
+    fn borderless_window_under_menu_bar_stays_reachable() {
+        let monitor = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let usable = usable_bounds(monitor, 36, false);
+        assert_eq!(usable.top, 0);
+        assert!(title_reachable(&RECT { left: 0, top: 0, right: 416, bottom: 32 }, &usable));
     }
 }
 unsafe extern "system" fn on_move_end(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
