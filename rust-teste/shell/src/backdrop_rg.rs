@@ -175,6 +175,8 @@ pub mod rg {
         fresh: AtomicBool,
         /// é a mesa (nossa ou a do Windows): o papel de parede
         mesa: bool,
+        /// mesa: o quadro guardado ainda é do papel anterior (esperando novo Paint + captura)
+        mesa_stale: AtomicBool,
         /// mesa: o quadro veio todo preto? (-1 = ainda não conferido)
         preto: AtomicI32,
         /// intervalo mínimo entre quadros pedido à captura, ms
@@ -272,6 +274,7 @@ pub mod rg {
         fx_dc: Option<ID2D1DeviceContext>,
         papel: Option<ID2D1Bitmap1>,
         papel_key: usize,
+        mesa_gen: u64,
         papel_tela: RECT,
         papel_cache: Vec<(usize, RECT, ID2D1Bitmap1)>,
         papel_scratch: Option<(u32, u32, ID2D1Bitmap1)>,
@@ -312,8 +315,17 @@ pub mod rg {
     }
     /// Somente o papel de parede mudou (troca de área virtual ou revelação circular): remonta os recortes sem reenumerar janelas
     pub fn papel_trocou() {
+        mark_mesa_stale(rg());
         ALL_DIRTY.store(true, Ordering::SeqCst);
         post_frame(0);
+    }
+    fn mark_mesa_stale(r: &mut Rg) {
+        for c in &r.caps {
+            if c.mesa {
+                c.mesa_stale.store(true, Ordering::Relaxed);
+            }
+        }
+        r.mesa_gen = r.mesa_gen.wrapping_add(1);
     }
     /// backdrop::restart (issue #140): as recusas guardadas saem junto, senão o vidro desistia de novo em 3 s
     pub fn reiniciar() {
@@ -727,6 +739,7 @@ pub mod rg {
                 relevant: AtomicBool::new(true),
                 fresh: AtomicBool::new(true),
                 mesa,
+                mesa_stale: AtomicBool::new(false),
                 preto: AtomicI32::new(-1),
                 ritmo: AtomicI32::new(0),
                 toque_at: AtomicU64::new(tick64()),
@@ -816,6 +829,9 @@ pub mod rg {
                     }
                 }
                 c.fresh.store(true, Ordering::Relaxed);
+                if c.mesa {
+                    c.mesa_stale.store(false, Ordering::Relaxed);
+                }
                 if relevant {
                     let cl = class_of(HWND(c.h as *mut _));
                     // o papel dinâmico próprio (papel_din.rs) é papel de parede: entra no ritmo de "papel animado"
@@ -1336,6 +1352,7 @@ pub mod rg {
                     r.papel_cache.push(item);
                     r.papel = Some(bm);
                     r.papel_key = id;
+                    mark_mesa_stale(r);
                     ALL_DIRTY.store(true, Ordering::SeqCst);
                     return;
                 }
@@ -1383,6 +1400,7 @@ pub mod rg {
                         }
                         r.papel = Some(b);
                         r.papel_key = key;
+                        mark_mesa_stale(r);
                         ALL_DIRTY.store(true, Ordering::SeqCst); // monta de novo com ele
                         if era_vazio {
                             log!("vidro real: papel de parede da mesa por baixo do fundo ({w}x{h})");
@@ -1529,6 +1547,7 @@ pub mod rg {
         let locks: Vec<_> = caps.iter().map(|c| c.m.lock().unwrap()).collect(); // os quadros não são trocados até o fim
         papel_atual();
         let mut keep = 0usize;
+        let mut mesa_changed = false;
         let all = ALL_DIRTY.swap(false, Ordering::SeqCst);
         r.last_dirty.clear();
         let hr = unsafe {
@@ -1569,6 +1588,10 @@ pub mod rg {
                         let sf: IDXGISurface = access.GetInterface()?;
                         let cs = frame.ContentSize()?;
                         if c.mesa && r.papel.is_some() {
+                            if c.mesa_stale.load(Ordering::Relaxed) {
+                                *c.rect.lock().unwrap() = bounds(c.hwnd());
+                                return Ok(());
+                            }
                             // a mesa: confere o quadro novo uma vez; todo preto, fica o papel de parede
                             if c.fresh.load(Ordering::Relaxed) || c.preto.load(Ordering::Relaxed) < 0 {
                                 let antes = c.preto.load(Ordering::Relaxed);
@@ -1594,6 +1617,9 @@ pub mod rg {
                             m.layer(offset(at, -mon.left, -mon.top), cs.Width, cs.Height);
                         }
                         keep += 1;
+                        if c.mesa && c.fresh.load(Ordering::Relaxed) {
+                            mesa_changed = true;
+                        }
                         *c.rect.lock().unwrap() = wr;
                         Ok(())
                     })();
@@ -1607,6 +1633,9 @@ pub mod rg {
             }
             for c in &caps {
                 c.fresh.store(false, Ordering::Relaxed);
+            }
+            if mesa_changed {
+                r.mesa_gen = r.mesa_gen.wrapping_add(1);
             }
             let hr = util.EndDraw(None, None);
             util.SetTarget(None);
@@ -2549,6 +2578,7 @@ pub mod rg {
         let cromatico = r.cromatico;
         let util_dc = r.util.clone();
         let papel_key = r.papel_key;
+        let mesa_gen = r.mesa_gen;
         let wr_mon = offset(wr, -mon_left, -mon_top);
         let (wx, wy) = (wr_mon.left as f32, wr_mon.top as f32);
 
@@ -2558,6 +2588,7 @@ pub mod rg {
         if can_cache {
             let cache_key = GlassCacheKey {
                 papel_key,
+                mesa_gen,
                 x: wr_mon.left,
                 y: wr_mon.top,
                 w: cw as i32,

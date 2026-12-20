@@ -235,6 +235,7 @@ const WS_GLASS_CACHE_MAX: usize = 6;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct GlassCacheKey {
     papel_key: usize,
+    mesa_gen: u64,
     x: i32,
     y: i32,
     w: i32,
@@ -1346,6 +1347,7 @@ mod backdrop_cache_tests {
         };
         let k1 = GlassCacheKey {
             papel_key: 111,
+            mesa_gen: 0,
             x: 20,
             y: 40,
             w: 300,
