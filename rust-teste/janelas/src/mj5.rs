@@ -772,8 +772,13 @@ pub fn attach(h: HWND, mode: i32) {
         i.custom = mode == 2;
         i.aceita_integrada = mode == 1 && !i.tool && !own_app() && unified_bar(h) == 0;
         i.recusa = i.custom; // só desenha sobre uma barra própria depois de medir espaço para os botões
-        let phoenix = i.custom && jogos::discord_phoenix(&class_name(h), &exe_name());
+        let ardia = i.custom && jogos::ardia_gpui(&class_name(h), &exe_name());
+        let phoenix = i.custom && jogos::gpui_propria(&class_name(h), &exe_name());
         i.phoenix = phoenix;
+        i.ardia = ardia;
+        if ardia {
+            i.sem_botoes_dir = true;
+        }
         if i.custom && !phoenix {
             // as cores lembradas deste programa: a faixa já abre na cor da barra dele, sem o cinza #202020 inicial
             for escuro in [false, true] {

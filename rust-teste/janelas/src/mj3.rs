@@ -870,8 +870,8 @@ pub fn sample_bar(i: &mut Info) {
         // (só se não for mais baixa que os botões do Windows do próprio app: mais baixa é um desenho do app na coluna
         // medida, não o fim da barra)
         if i.sem_botoes_dir {
-            // Zen Browser sem botões do Windows à direita: o topo direito é a página web, então a altura acompanha a linha superior da barra lateral
-            bar_h = (40.0 * sc) as i32;
+            // Zen Browser / Ardia sem botões do Windows à direita: o topo direito é a página web/conteúdo
+            bar_h = if i.ardia { (42.0 * sc) as i32 } else { (40.0 * sc) as i32 };
         } else if bar_h_esq > 0 && bar_h_esq >= i.botoes_h.max((30.0 * sc) as i32) && bar_h_esq < bar_h {
             if i.bar_h_esq_avisada != bar_h_esq {
                 i.bar_h_esq_avisada = bar_h_esq;

@@ -216,6 +216,8 @@ pub struct Info {
     pub cromo: bool,
     /// o Discord novo (GPUI): a faixa é uma janela solta, e as cores vêm só da foto do app
     pub phoenix: bool,
+    /// Ardia Browser (GpuiFast::Window): GPUI sem botões à direita, com ... - □ × na esquerda
+    pub ardia: bool,
     pub direita: bool,
     /// a última medida achou à esquerda algo que não anda (só para o shell.log não repetir)
     pub sobra_avisada: bool,
@@ -397,6 +399,7 @@ impl Info {
             cor_foto_ativa: -1,
             cromo: false,
             phoenix: false,
+            ardia: false,
             direita: false,
             sobra_avisada: false,
             topo_n: 0,
@@ -745,7 +748,7 @@ pub fn mode(h: HWND, showing: bool) -> i32 {
         // Zen Browser: diálogos com barra própria sem redimensionar (ex. Zen Settings = MozillaDialogClass, resizable=no) também ganham os semáforos do Mac
         let zen_dialog = matches!(cls.as_str(), "MozillaWindowClass" | "MozillaDialogClass") && exe_name() == "zen.exe" && ex & WS_EX_TOPMOST.0 == 0 && wr.right - wr.left >= 400 && wr.bottom - wr.top >= 300;
         let redim = st & WS_THICKFRAME.0 != 0 && st & WS_MAXIMIZEBOX.0 != 0;
-        if ((redim && ((cls == "Chrome_WidgetWin_1" && processo_chromium()) || jogos::classe_barra_propria(&cls) || jogos::discord_phoenix(&cls, &exe_name()))) || zen_dialog) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
+        if ((redim && ((cls == "Chrome_WidgetWin_1" && processo_chromium()) || jogos::classe_barra_propria(&cls) || jogos::gpui_propria(&cls, &exe_name()))) || zen_dialog) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
             return 2;
         }
     }
@@ -1127,6 +1130,9 @@ pub fn light_x(i: &Info, k: usize, ww: f32) -> f32 {
 }
 /// largura (pt) da faixa da esquerda na barra própria: só até 6 pt depois do verde
 pub fn patch_l(i: &Info) -> f32 {
+    if i.ardia && !lights_right(i) {
+        return 82.0; // cobre ... - □ × na esquerda da barra lateral sem tocar em "Personal"
+    }
     let (lx0, lp, lr) = lights_layout(i);
     let w = lx0 + 2.0 * lp + lr + 6.0;
     if i.coluna_pt != 0 && !lights_right(i) { w.min(f32::from(i.coluna_pt)) } else { w }
@@ -1649,7 +1655,7 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
         } else {
             0.0
         };
-        if !i.sem_botoes_dir && patch_left(i) > 0.0 {
+        if (!i.sem_botoes_dir || i.ardia) && patch_left(i) > 0.0 {
             // gancho das abas: até depois do traço separador do Chrome, e com a linha de 1 px do topo dele por cima,
             // para a faixa não parecer uma caixa à parte na linha das abas
             let pl = patch_left(i) + i.sep_ext.max(0) as f32 / sc;
@@ -2786,7 +2792,7 @@ pub fn medir_botoes(i: &mut Info) {
         }
     }
     MEDINDO_BOTOES.store(false, std::sync::atomic::Ordering::SeqCst);
-    let sem_dir = fim == 0 && exe_name() == "zen.exe";
+    let sem_dir = (fim == 0 && exe_name() == "zen.exe") || i.ardia;
     if fim != i.botoes_h || bw != i.botoes_w || sem_dir != i.sem_botoes_dir {
         i.botoes_h = fim;
         i.botoes_w = bw;
@@ -2794,8 +2800,10 @@ pub fn medir_botoes(i: &mut Info) {
         if sem_dir {
             i.patch_r = 0.0;
             i.bar_glyph = 0;
-            i.chunk_w = 0;
-            i.img_grupo.clear();
+            if !i.ardia {
+                i.chunk_w = 0;
+                i.img_grupo.clear();
+            }
             // o teste do Compact Mode (80 ms) só na janela principal do Zen: o diálogo de Ajustes não tem barra lateral
             if !i.overlay.0.is_null() && class_name(i.owner) == "MozillaWindowClass" {
                 unsafe {

@@ -487,6 +487,39 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         if i.coluna_pt == 0 && !semaforos_direita() {
             medir_seta(i, at, &dist3, bg, x0, x1, y0, ya, yb, sc);
         }
+    } else if i.ardia && !semaforos_direita() {
+        // Ardia (GpuiFast::Window): copia o botão "..." (dx ~15..22) para depois dos semáforos (dx ~66..78)
+        let sx0 = x0 + (8.0 * sc) as i32;
+        let sx1 = (x0 + (28.0 * sc) as i32).min(x1);
+        let yg = yb.min(y0 + (36.0 * sc) as i32);
+        let mut bx0 = i32::MAX;
+        let mut bx1 = -1;
+        let mut by0 = i32::MAX;
+        let mut by1 = -1;
+        for y in ya..yg {
+            for x in sx0..sx1 {
+                if dist3(at(x, y), bg) > 40 {
+                    bx0 = bx0.min(x);
+                    bx1 = bx1.max(x);
+                    by0 = by0.min(y);
+                    by1 = by1.max(y);
+                }
+            }
+        }
+        if bx1 >= bx0 && by1 >= by0 && (bx1 - bx0) <= (18.0 * sc) as i32 && (by1 - by0) <= (18.0 * sc) as i32 {
+            let pad = (3.0 * sc) as i32;
+            let src = (bx0 - pad).max(x0);
+            let w_ = ((bx1 + pad + 1) - src).min((16.0 * sc) as i32);
+            let top = (by0 - pad).max(y0);
+            let h_ = ((by1 + pad + 1) - top).min(bh - (top - y0));
+            if w_ > 0 && h_ > 0 {
+                i.chunk_src = src - x0;
+                i.chunk_w = w_;
+                i.chunk_dst = (66.0 * sc) as i32;
+                i.chunk_top = top - y0;
+                i.chunk_h = h_;
+            }
+        }
     } else if !i.sem_botoes_dir && !semaforos_direita() {
         // apps com barra lateral de outra cor à esquerda (ex.: Orca com sidebar #0B0B0B e topo principal #2A2A2A):
         // se uma única cor diferente do bg global domina >=55% dos 160 pt da esquerda, usa ela como fundo local ali
