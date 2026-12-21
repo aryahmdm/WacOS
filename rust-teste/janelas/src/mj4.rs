@@ -484,10 +484,26 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
     let mut porque: i32 = if recusa { 1 } else { 0 }; // 1 botões do app não medidos, 2 desenho do app debaixo dos botões do Mac
     let abas_reservadas = gancho_vivo() && !unsafe { GetPropW(h, w!("MacJanelaAbas")) }.is_invalid();
     if abas_reservadas || i.coluna_pt != 0 {
-        if i.coluna_pt == 0 && !semaforos_direita() {
+        if i.coluna_pt == 0 && !lights_right(i) {
             medir_seta(i, at, &dist3, bg, x0, x1, y0, ya, yb, sc);
         }
-    } else if i.ardia && !semaforos_direita() {
+    } else if exe_name() == "figma.exe" && !lights_right(i) {
+        // Figma Desktop (Electron): desloca toda a barra de abas (🏠 + abas + "+") para depois dos semáforos da esquerda
+        // usando miniatura DWM ao vivo (60 FPS na GPU), preservando os ícones do canto direito ([▢], [⌄]) sem sobrepor abas
+        let dst = (patch_l(i) * sc).round() as i32;
+        let dir_res = (260.0 * sc).round() as i32;
+        let cw = ((x1 - x0) - dst - dir_res).max(0);
+        let ch = bh.max(i.bar_cor).min(hh).max((36.0 * sc).round() as i32);
+        if cw > (40.0 * sc) as i32 {
+            i.chunk_src = 0;
+            i.chunk_dst = dst;
+            i.chunk_top = 0;
+            i.chunk_w = cw;
+            i.chunk_h = ch.min(hh);
+            recusa = false;
+            porque = 0;
+        }
+    } else if i.ardia && !lights_right(i) {
         // Ardia (GpuiFast::Window): mede o fundo local da barra lateral (o bg global é a página web) e copia o botão
         // "..." (dx ~14..22) para depois dos semáforos (dx ~70..86), sem encostar no toggle/perfil (dx 96+)
         let bg_ard = {
@@ -563,7 +579,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
                 }
             }
         }
-    } else if !i.sem_botoes_dir && !semaforos_direita() {
+    } else if !i.sem_botoes_dir && !lights_right(i) {
         // apps com barra lateral de outra cor à esquerda (ex.: Orca com sidebar #0B0B0B e topo principal #2A2A2A):
         // se uma única cor diferente do bg global domina >=55% dos 160 pt da esquerda, usa ela como fundo local ali
         let bg_esq = {
@@ -764,7 +780,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         }
         // (5) o grupo do app logo antes dos botões do Windows vai para a borda direita (só com a faixa filha)
         // (com semaforos_direita os botões do Mac ocupam essa borda: o grupo fica onde está, coberto)
-        if i.filho && i.cromo && i.patch_r > 0.0 && !semaforos_direita() {
+        if i.filho && i.cromo && i.patch_r > 0.0 && !lights_right(i) {
             let pr0 = x1 - (i.patch_r * sc) as i32;
             let need = (24.0 * sc) as i32;
             let mut e1 = -1;
