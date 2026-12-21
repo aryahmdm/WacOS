@@ -534,17 +534,33 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
             }
         }
         if bx1 >= bx0 && by1 >= by0 && (bx1 - bx0) <= (18.0 * sc) as i32 && (by1 - by0) <= (18.0 * sc) as i32 {
-            let pad = (3.0 * sc) as i32;
-            let src = (bx0 - pad).max(x0);
-            let w_ = ((bx1 + pad + 1) - src).min((18.0 * sc) as i32);
-            let top = (by0 - pad).max(y0);
-            let h_ = ((by1 + pad + 1) - top).min(bh - (top - y0));
-            if w_ > 0 && h_ > 0 {
-                i.chunk_src = src - x0;
-                i.chunk_w = w_;
-                i.chunk_dst = (70.0 * sc) as i32;
-                i.chunk_top = top - y0;
-                i.chunk_h = h_;
+            // Distingue "..." (3 pontos separados por >=2 vãos) de "-" (traço contínuo na janela Settings do Ardia)
+            let mut gaps = 0i32;
+            let mut in_gap = false;
+            for x in bx0..=bx1 {
+                let col_ink = (by0..=by1).any(|y| dist3(at(x, y), bg_ard) > 30);
+                if !col_ink {
+                    if !in_gap {
+                        gaps += 1;
+                        in_gap = true;
+                    }
+                } else {
+                    in_gap = false;
+                }
+            }
+            if gaps >= 2 {
+                let pad = (3.0 * sc) as i32;
+                let src = (bx0 - pad).max(x0);
+                let w_ = ((bx1 + pad + 1) - src).min((18.0 * sc) as i32);
+                let top = (by0 - pad).max(y0);
+                let h_ = ((by1 + pad + 1) - top).min(bh - (top - y0));
+                if w_ > 0 && h_ > 0 {
+                    i.chunk_src = src - x0;
+                    i.chunk_w = w_;
+                    i.chunk_dst = (70.0 * sc) as i32;
+                    i.chunk_top = top - y0;
+                    i.chunk_h = h_;
+                }
             }
         }
     } else if !i.sem_botoes_dir && !semaforos_direita() {
