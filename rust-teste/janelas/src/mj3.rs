@@ -870,7 +870,7 @@ pub fn sample_bar(i: &mut Info) {
         // (só se não for mais baixa que os botões do Windows do próprio app: mais baixa é um desenho do app na coluna
         // medida, não o fim da barra)
         if i.sem_botoes_dir {
-            // Zen Browser sem botões do Windows à direita: o topo direito é a página web, então a altura acompanha a linha superior da barra lateral
+            // Zen Browser / Ardia sem botões do Windows à direita: o topo direito é a página web/conteúdo
             bar_h = (40.0 * sc) as i32;
         } else if bar_h_esq > 0 && bar_h_esq >= i.botoes_h.max((30.0 * sc) as i32) && bar_h_esq < bar_h {
             if i.bar_h_esq_avisada != bar_h_esq {
@@ -899,7 +899,15 @@ pub fn sample_bar(i: &mut Info) {
         // (Discord novo: as cores vêm da foto do app, em medir_desenho. A tela pegava o que outro programa desenha por cima,
         // e a cor errada ficava lembrada)
         let ver_esq = ver_esq && (i.coluna_pt == 0 || fundo_lateral.is_some());
-        let lc = if ver_esq && !i.phoenix { bgr_to_cor(left) } else { i.left_color };
+        let lc = if ver_esq && (!i.phoenix || i.ardia) {
+            if i.ardia {
+                mais_comum(&linha).map(bgr_to_cor).unwrap_or(i.left_color)
+            } else {
+                bgr_to_cor(left)
+            }
+        } else {
+            i.left_color
+        };
         let rc = if ver_dir && !i.phoenix { bgr_to_cor(right) } else { i.right_color };
         // a cor deste estado, já assentada (250 ms depois de ativar/desativar o app repintou), fica lembrada
         // (o evento: ativar, desativar, trocar de aba ou de tema)
@@ -932,8 +940,8 @@ pub fn sample_bar(i: &mut Info) {
             }
             return;
         }
-        if bar_h != i.bar_h {
-            i.layout_at = 0; // outra altura de barra: mede de novo onde ficam os botões
+        if bar_h != i.bar_h || (i.ardia && lc != i.left_color) {
+            i.layout_at = 0; // outra altura de barra ou troca de perfil no Ardia: mede de novo onde ficam os botões
         }
         i.n_cor += 1;
         i.cor_mudou_at = tick() | 1;

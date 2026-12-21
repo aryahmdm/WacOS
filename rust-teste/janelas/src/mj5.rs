@@ -654,7 +654,23 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 LRESULT(0)
             }
             WM_NCDESTROY => {
-                // a faixa filha já foi destruída junto; os objetos de desenho dela e as miniaturas, não
+                // a faixa filha já foi destruída junto; a faixa solta (popup) ainda pode estar viva com GWLP_USERDATA = ip
+                if !i.overlay.0.is_null() {
+                    comum::util::set_wlp(i.overlay, GWLP_USERDATA, 0);
+                    for tid in [1usize, 7, 9, 11, 12, 13] {
+                        let _ = KillTimer(i.overlay, tid);
+                    }
+                    if !i.filho && IsWindow(i.overlay).as_bool() {
+                        let _ = DestroyWindow(i.overlay);
+                    }
+                    i.overlay = HWND::default();
+                }
+                if !i.minis.0.is_null() {
+                    if IsWindow(i.minis).as_bool() {
+                        let _ = DestroyWindow(i.minis);
+                    }
+                    i.minis = HWND::default();
+                }
                 if i.filho {
                     dc_soltar(i);
                 }
@@ -772,8 +788,13 @@ pub fn attach(h: HWND, mode: i32) {
         i.custom = mode == 2;
         i.aceita_integrada = mode == 1 && !i.tool && !own_app() && unified_bar(h) == 0;
         i.recusa = i.custom; // só desenha sobre uma barra própria depois de medir espaço para os botões
-        let phoenix = i.custom && jogos::discord_phoenix(&class_name(h), &exe_name());
+        let ardia = i.custom && jogos::ardia_gpui(&class_name(h), &exe_name());
+        let phoenix = i.custom && jogos::gpui_propria(&class_name(h), &exe_name());
         i.phoenix = phoenix;
+        i.ardia = ardia;
+        if ardia {
+            i.sem_botoes_dir = true;
+        }
         if i.custom && !phoenix {
             // as cores lembradas deste programa: a faixa já abre na cor da barra dele, sem o cinza #202020 inicial
             for escuro in [false, true] {
@@ -867,6 +888,9 @@ pub fn attach(h: HWND, mode: i32) {
             SetTimer(i.overlay, 1, RELE_COR_1_MS, None);
             if i.cromo {
                 SetTimer(i.overlay, 12, 40, None); // o menu do ˅ do próprio app (mj3, timer 12)
+            }
+            if i.ardia {
+                SetTimer(i.overlay, 13, 100, None); // Compact Mode do Ardia
             }
             if i.custom && exe_name() == "zen.exe" {
                 medir_botoes(i);
@@ -1028,6 +1052,7 @@ pub unsafe fn detach(h: HWND, ip: *mut Info) {
     }
     for x in [&mut i.overlay, &mut i.minis] {
         if !x.0.is_null() {
+            comum::util::set_wlp(*x, GWLP_USERDATA, 0);
             let _ = DestroyWindow(*x);
             *x = HWND::default();
         }

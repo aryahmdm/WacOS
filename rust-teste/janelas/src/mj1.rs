@@ -216,6 +216,8 @@ pub struct Info {
     pub cromo: bool,
     /// o Discord novo (GPUI): a faixa é uma janela solta, e as cores vêm só da foto do app
     pub phoenix: bool,
+    /// Ardia Browser (GpuiFast::Window): GPUI sem botões à direita, com ... - □ × na esquerda
+    pub ardia: bool,
     pub direita: bool,
     /// a última medida achou à esquerda algo que não anda (só para o shell.log não repetir)
     pub sobra_avisada: bool,
@@ -395,6 +397,7 @@ impl Info {
             cor_foto_ativa: -1,
             cromo: false,
             phoenix: false,
+            ardia: false,
             direita: false,
             sobra_avisada: false,
             topo_n: 0,
@@ -735,7 +738,7 @@ pub fn mode(h: HWND, showing: bool) -> i32 {
         // Zen Browser: diálogos com barra própria sem redimensionar (ex. Zen Settings = MozillaDialogClass, resizable=no) também ganham os semáforos do Mac
         let zen_dialog = matches!(cls.as_str(), "MozillaWindowClass" | "MozillaDialogClass") && exe_name() == "zen.exe" && ex & WS_EX_TOPMOST.0 == 0 && wr.right - wr.left >= 400 && wr.bottom - wr.top >= 300;
         let redim = st & WS_THICKFRAME.0 != 0 && st & WS_MAXIMIZEBOX.0 != 0;
-        if ((redim && ((cls == "Chrome_WidgetWin_1" && processo_chromium()) || jogos::classe_barra_propria(&cls) || jogos::discord_phoenix(&cls, &exe_name()))) || zen_dialog) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
+        if ((redim && ((cls == "Chrome_WidgetWin_1" && processo_chromium()) || jogos::classe_barra_propria(&cls) || jogos::gpui_propria(&cls, &exe_name()))) || zen_dialog) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
             return 2;
         }
     }
@@ -1080,7 +1083,9 @@ pub fn lights_layout(i: &Info) -> (f32, f32, f32) {
     }
     // barra própria (Chrome e afins): como o Chrome do Mac; Zen sem botões à direita usa o espaçamento compacto do macOS
     if i.custom && !i.tool && !leopard::on() {
-        if i.sem_botoes_dir {
+        if i.ardia {
+            (lx0, lpitch, lr) = (14.0, 20.0, 7.0);
+        } else if i.sem_botoes_dir {
             (lx0, lpitch, lr) = (16.0, 20.0, 6.0);
         } else {
             (lx0, lpitch, lr) = (19.0, 23.0, 7.0);
@@ -1117,6 +1122,9 @@ pub fn light_x(i: &Info, k: usize, ww: f32) -> f32 {
 }
 /// largura (pt) da faixa da esquerda na barra própria: só até 6 pt depois do verde
 pub fn patch_l(i: &Info) -> f32 {
+    if i.ardia && !lights_right(i) {
+        return 90.0; // cobre ... - □ × (0..75) + cópia do "..." (70..86) sem tocar em "Personal"/toggle (96+)
+    }
     let (lx0, lp, lr) = lights_layout(i);
     let w = lx0 + 2.0 * lp + lr + 6.0;
     if i.coluna_pt != 0 && !lights_right(i) { w.min(f32::from(i.coluna_pt)) } else { w }
@@ -1305,7 +1313,7 @@ pub fn dc_soltar(i: &mut Info) {
 /// as miniaturas ao vivo (DWM) da própria janela na faixa: o grupo movido e o ˅ do Chrome na ponta direita
 pub fn minis(i: &mut Info) {
     unsafe {
-        if i.filho {
+        if i.filho || i.ardia {
             // faixa filha: o grupo e o ˅ vão desenhados nela (img_grupo/img_seta), sem miniatura
             if i.th_grupo != 0 {
                 let _ = DwmUnregisterThumbnail(i.th_grupo);
@@ -1639,7 +1647,7 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
         } else {
             0.0
         };
-        if !i.sem_botoes_dir && patch_left(i) > 0.0 {
+        if (!i.sem_botoes_dir || i.ardia) && patch_left(i) > 0.0 {
             // gancho das abas: até depois do traço separador do Chrome, e com a linha de 1 px do topo dele por cima,
             // para a faixa não parecer uma caixa à parte na linha das abas
             let pl = patch_left(i) + i.sep_ext.max(0) as f32 / sc;
@@ -1672,7 +1680,7 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
             b.SetColor(&cor_d2d(i.left_color, 1.0));
             rt.FillRectangle(&rf(ox + i.vazio_x0 as f32 / sc, 0.0, ox + i.vazio_x1 as f32 / sc, bh.min(hh)), b);
         }
-        if i.filho {
+        if i.filho || i.ardia {
             // o grupo movido e o ˅ (cópias da foto do app), no lugar deles na faixa
             let fr = frame_rect(owner);
             let (ox, oy) = ((fr.left - r.left) as f32 / sc, (fr.top - r.top) as f32 / sc);
@@ -2749,19 +2757,21 @@ pub fn medir_botoes(i: &mut Info) {
         y += 1;
     }
     MEDINDO_BOTOES.store(false, std::sync::atomic::Ordering::SeqCst);
-    let sem_dir = fim == 0 && exe_name() == "zen.exe";
+    let sem_dir = (fim == 0 && exe_name() == "zen.exe") || i.ardia;
     if fim != i.botoes_h || sem_dir != i.sem_botoes_dir {
         i.botoes_h = fim;
         i.sem_botoes_dir = sem_dir;
         if sem_dir {
             i.patch_r = 0.0;
             i.bar_glyph = 0;
-            i.chunk_w = 0;
-            i.img_grupo.clear();
-            // o teste do Compact Mode (80 ms) só na janela principal do Zen: o diálogo de Ajustes não tem barra lateral
-            if !i.overlay.0.is_null() && class_name(i.owner) == "MozillaWindowClass" {
+            if !i.ardia {
+                i.chunk_w = 0;
+                i.img_grupo.clear();
+            }
+            // o teste do Compact Mode (80-100 ms) na janela principal do Zen e no Ardia
+            if !i.overlay.0.is_null() && (class_name(i.owner) == "MozillaWindowClass" || i.ardia) {
                 unsafe {
-                    SetTimer(i.overlay, 13, 80, None); // 13: o 12 é o do menu do ˅ do Chromium
+                    SetTimer(i.overlay, 13, if i.ardia { 100 } else { 80 }, None); // 13: o 12 é o do menu do ˅ do Chromium
                 }
             }
         } else if !i.overlay.0.is_null() {
@@ -2777,6 +2787,10 @@ pub fn medir_botoes(i: &mut Info) {
 /// Quando recolhida no Compact Mode, o ponto cai na página web (HTCLIENT) e escondemos os semáforos; ao passar o mouse
 /// na borda esquerda e a barra reaparecer, os semáforos voltam junto com ela.
 pub fn zen_compact_check(i: &mut Info) {
+    if i.ardia {
+        ardia_compact_check(i);
+        return;
+    }
     if !i.custom || !i.sem_botoes_dir || i.hover_lights || i.press >= 0 || class_name(i.owner) != "MozillaWindowClass" {
         return;
     }
@@ -2800,6 +2814,86 @@ pub fn zen_compact_check(i: &mut Info) {
         unsafe { SendMessageW(i.owner, WM_NCHITTEST, WPARAM(0), l) }.0 as u32
     };
     let oculto = ht(18.0) != HTCAPTION && ht(26.0) != HTCAPTION;
+    if oculto != i.oculto_compact {
+        i.oculto_compact = oculto;
+        place_overlay(i);
+    }
+}
+/// Ardia Browser (Compact Mode): quando a barra lateral recolhe, o Ardia mostra uma pílula flutuante no canto
+/// superior direito com um botão vermelho de fechar ("×"). Detecta esse círculo vermelho no canto direito visível
+/// para esconder os semáforos da esquerda (evitando botões duplicados) e trazê-los de volta quando a barra abrir.
+fn ardia_compact_check(i: &mut Info) {
+    if !i.custom || !i.ardia || i.hover_lights || i.press >= 0 || !visible(i.owner) || iconic(i.owner) || fullscreen(i.owner) {
+        return;
+    }
+    if lights_right(i) {
+        if i.oculto_compact {
+            i.oculto_compact = false;
+            place_overlay(i);
+        }
+        return;
+    }
+    let f = frame_rect(i.owner);
+    let sc = scale(i.owner);
+    // Janela de Settings / diálogos pequenos não têm Compact Mode
+    if f.right - f.left < (1000.0 * sc) as i32 {
+        if i.oculto_compact {
+            i.oculto_compact = false;
+            place_overlay(i);
+        }
+        return;
+    }
+    let px_check = POINT { x: f.right - (20.0 * sc) as i32, y: f.top + (20.0 * sc) as i32 };
+    let vis_dir = unsafe {
+        let hit = WindowFromPoint(px_check);
+        !hit.0.is_null() && GetAncestor(hit, GA_ROOT) == i.owner
+    };
+    if !vis_dir {
+        return;
+    }
+    let rw = (44.0 * sc).round() as i32;
+    let rh = (32.0 * sc).round() as i32;
+    let sx = f.right - rw - (4.0 * sc).round() as i32;
+    let sy = f.top + (6.0 * sc).round() as i32;
+    if rw <= 0 || rh <= 0 {
+        return;
+    }
+    let red = unsafe {
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(screen);
+        let bi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: rw,
+                biHeight: -rh,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut cnt = 0i32;
+        if let Ok(bmp) = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            let old = SelectObject(mem, bmp);
+            let _ = BitBlt(mem, 0, 0, rw, rh, screen, sx, sy, SRCCOPY);
+            let px = std::slice::from_raw_parts(bits as *const u32, (rw * rh) as usize);
+            for &c in px {
+                let r = ((c >> 16) & 0xFF) as i32;
+                let g = ((c >> 8) & 0xFF) as i32;
+                let b = (c & 0xFF) as i32;
+                if r > 160 && r > g + 60 && r > b + 60 {
+                    cnt += 1;
+                }
+            }
+            SelectObject(mem, old);
+            let _ = DeleteObject(bmp);
+        }
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        cnt
+    };
+    let oculto = red >= ((20.0 * sc * sc) as i32).max(16);
     if oculto != i.oculto_compact {
         i.oculto_compact = oculto;
         place_overlay(i);

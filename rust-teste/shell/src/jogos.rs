@@ -52,8 +52,15 @@ pub fn classe_barra_propria(cls: &str) -> bool {
 /// Discord novo em Rust ("Phoenix"): a janela é do GPUI (a classe do editor Zed), com a mesma barra do Discord antigo
 /// (setas à esquerda, botões do Windows à direita). Só o Discord: os outros apps do GPUI não foram conferidos
 pub const CLASSE_GPUI: &str = "Zed::Window";
+pub const CLASSE_GPUI_FAST: &str = "GpuiFast::Window";
 pub fn discord_phoenix(cls: &str, exe: &str) -> bool {
     cls == CLASSE_GPUI && exe.eq_ignore_ascii_case("discord.exe")
+}
+pub fn ardia_gpui(cls: &str, exe: &str) -> bool {
+    cls == CLASSE_GPUI_FAST && exe.eq_ignore_ascii_case("ardia.exe")
+}
+pub fn gpui_propria(cls: &str, exe: &str) -> bool {
+    discord_phoenix(cls, exe) || ardia_gpui(cls, exe)
 }
 /// Word, Excel e PowerPoint: o Office desenha botões próprios na barra de título (o Salvar do Word na Barra de
 /// Acesso Rápido). O Outlook clássico fica fora (#322), como em classe_barra_propria
