@@ -772,6 +772,7 @@ pub fn open(i: i32) {
             crate::conflito::Exec::Cancelar => return,
         }
     }
+    crate::acoes::avisar_shell_abrir(s().hwnd, &e.path);
     let (p, d) = (wz(&e.path), wz(&s().folder));
     unsafe {
         ShellExecuteW(s().hwnd, PCWSTR::null(), pc(&p), PCWSTR::null(), pc(&d), SW_SHOWNORMAL);

@@ -2940,6 +2940,15 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 }));
                 return LRESULT(1);
             }
+            0x4142_5248 => {
+                // 'ABRH': o Finder vai abrir um arquivo (duplo clique); guarda a dica caso o Windows dispare OpenWith.exe -Embedding
+                if !remetente_wacos(w_) || !crate::abrir_com::ligado() {
+                    return LRESULT(0);
+                }
+                let Some(p) = copydata_text(cd, 4096) else { return LRESULT(0) };
+                crate::abrir_com::lembrar_arquivo(p);
+                return LRESULT(1);
+            }
             0x4B43_4F44 => {
                 // 'DOCK': um app do WacOS pede para fixar um atalho no Dock (o Safari, em Arquivo > Adicionar ao Dock),
                 // pelo mesmo caminho de um programa solto no Dock. Só de quem é da pasta do WacOS

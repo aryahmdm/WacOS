@@ -28,6 +28,22 @@ use crate::pasta::*;
 use crate::vistas::*;
 use crate::{pastacor, shellmenu, tags};
 
+/// Avisa o Shell qual arquivo o Finder está prestes a abrir (duplo clique), para que o interceptor de
+/// `OpenWith.exe -Embedding` encontre o caminho caso o arquivo não tenha aplicativo padrão no Windows.
+pub fn avisar_shell_abrir(hwnd: HWND, path: &str) {
+    let Some(sh) = find_window("ShellMensagens") else { return };
+    let pw = wz(path);
+    let cd = COPYDATASTRUCT {
+        dwData: 0x4142_5248,
+        cbData: (pw.len() * 2) as u32,
+        lpData: pw.as_ptr() as *mut c_void,
+    };
+    let mut r = 0usize;
+    unsafe {
+        let _ = SendMessageTimeoutW(sh, WM_COPYDATA, WPARAM(hwnd.0 as usize), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 250, Some(&mut r));
+    }
+}
+
 pub const WM_APP_ZIPDONE: u32 = WM_APP + 30;
 
 fn ext_lower(p: &str) -> String {

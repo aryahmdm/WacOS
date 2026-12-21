@@ -14,6 +14,7 @@ use comum::windows::core::*;
 use comum::windows::Win32::Foundation::*;
 use comum::windows::Win32::System::Com::*;
 use comum::windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use comum::windows::Win32::System::SystemInformation::GetTickCount64;
 use comum::windows::Win32::System::Threading::*;
 use comum::windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use comum::windows::Win32::UI::Shell::*;
@@ -24,6 +25,32 @@ use crate::folha::{self, Ctl, Evento, Folha, Icone, Linha};
 use crate::{liquid, log, semwin, shell, ui};
 
 static VISTOS: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
+/// arquivo que o WacOS Finder acabou de tentar abrir (ShellExecuteW): se o Windows disparar OpenWith.exe -Embedding
+/// por falta de associação padrão, usamos esse caminho (válido por 5 s) já que IShellWindows só enxerga o Explorer
+static DICA: Mutex<Option<(String, u64)>> = Mutex::new(None);
+
+pub fn lembrar_arquivo(arq: String) {
+    let agora = unsafe { GetTickCount64() };
+    if let Ok(mut g) = DICA.lock() {
+        *g = Some((arq, agora));
+    }
+}
+
+fn dica_recente(ext: &str) -> Option<String> {
+    let agora = unsafe { GetTickCount64() };
+    let mut g = DICA.lock().ok()?;
+    let (arq, t) = g.as_ref()?;
+    if agora.saturating_sub(*t) > 5000 {
+        *g = None;
+        return None;
+    }
+    if ext.is_empty() || arq.to_lowercase().ends_with(ext) {
+        let out = arq.clone();
+        *g = None;
+        return Some(out);
+    }
+    None
+}
 
 pub fn ligado() -> bool {
     shell::setting("abrir_com_mac", "1") != "0" && !liquid::leopard()
@@ -68,9 +95,12 @@ pub fn olhar(h: HWND, _cls: &str) {
         let cmd = linha_de_comando(pid).unwrap_or_default();
         let mut arq = arquivo_da_linha(&cmd);
         if arq.is_none() {
-            // aberto pelo COM (-Embedding): a extensão vem do texto da janela; o arquivo, da seleção do Explorador
+            // aberto pelo COM (-Embedding): a extensão vem do texto da janela; o arquivo, da dica do Finder ou seleção do Explorador
             let ext = extensao_da_janela(h);
-            arq = semwin::selecao_provavel(|e| e.sel.len() == 1 && (ext.is_empty() || e.sel[0].to_lowercase().ends_with(&ext))).map(|e| e.sel[0].clone());
+            arq = dica_recente(&ext).or_else(|| {
+                semwin::selecao_provavel(|e| e.sel.len() == 1 && (ext.is_empty() || e.sel[0].to_lowercase().ends_with(&ext)))
+                    .map(|e| e.sel[0].clone())
+            });
         }
         CoUninitialize();
         let Some(arq) = arq else {
