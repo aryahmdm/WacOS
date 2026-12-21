@@ -772,11 +772,56 @@ pub fn open(i: i32) {
             crate::conflito::Exec::Cancelar => return,
         }
     }
+    if !tem_associacao_windows(&e.path) && crate::acoes::abrir_com_folha(s().hwnd, &e.path) {
+        return;
+    }
     crate::acoes::avisar_shell_abrir(s().hwnd, &e.path);
     let (p, d) = (wz(&e.path), wz(&s().folder));
     unsafe {
         ShellExecuteW(s().hwnd, PCWSTR::null(), pc(&p), PCWSTR::null(), pc(&d), SW_SHOWNORMAL);
     }
+}
+
+/// Verifica se a extensão do arquivo possui aplicativo padrão registrado no Windows (Win32 ou UWP/Store),
+/// ignorando o handler genérico "Unknown" (`ASSOCF_INIT_IGNOREUNKNOWN`).
+fn tem_associacao_windows(path: &str) -> bool {
+    use comum::windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use std::sync::OnceLock;
+    type AssocQueryFn = unsafe extern "system" fn(u32, u32, *const u16, *const u16, *mut u16, *mut u32) -> i32;
+    static FN: OnceLock<Option<AssocQueryFn>> = OnceLock::new();
+    let Some(assoc_query) = *FN.get_or_init(|| unsafe {
+        let m = LoadLibraryW(w!("shlwapi.dll")).ok()?;
+        let p = GetProcAddress(m, s!("AssocQueryStringW"))?;
+        Some(std::mem::transmute(p))
+    }) else {
+        return true;
+    };
+    let ext = match std::path::Path::new(path).extension().and_then(|e| e.to_str()) {
+        Some(e) if !e.is_empty() => format!(".{}", e.to_ascii_lowercase()),
+        _ => return false,
+    };
+    // Atalhos e tipos nativos do Shell do Windows que não passam por AssocQueryStringW
+    if matches!(ext.as_str(), ".lnk" | ".pif" | ".scf" | ".appref-ms" | ".library-ms" | ".search-ms") {
+        return true;
+    }
+    const ASSOCF_INIT_IGNOREUNKNOWN: u32 = 0x0000_0400;
+    // 1 = COMMAND, 2 = EXECUTABLE, 4 = FRIENDLYAPPNAME (UWP/Store), 17 = APPID
+    const QUERIES: [u32; 4] = [1, 2, 4, 17];
+    let ext_w = wz(&ext);
+    let open_w = wz("open");
+    let mut buf = [0u16; 260];
+    unsafe {
+        for &q in &QUERIES {
+            for verb in [std::ptr::null(), open_w.as_ptr()] {
+                let mut len = buf.len() as u32;
+                let hr = assoc_query(ASSOCF_INIT_IGNOREUNKNOWN, q, ext_w.as_ptr(), verb, buf.as_mut_ptr(), &mut len);
+                if hr == 0 && len > 1 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 pub fn open_selection() {
     let sel: Vec<i32> = (0..s().items.len() as i32).filter(|&i| s().items[i as usize].sel).collect();

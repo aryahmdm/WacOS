@@ -28,6 +28,27 @@ use crate::pasta::*;
 use crate::vistas::*;
 use crate::{pastacor, shellmenu, tags};
 
+/// Pede ao WacOS Shell para abrir diretamente a folha "Escolher Aplicativo" do Mac para `path`.
+/// Retorna `true` se o Shell assumiu (evita piscar a janela `OpenWith.exe` do Windows).
+pub fn abrir_com_folha(hwnd: HWND, path: &str) -> bool {
+    let Some(sh) = find_window("ShellMensagens") else { return false };
+    let pw = wz(path);
+    let cd = COPYDATASTRUCT {
+        dwData: 0x4142_5243,
+        cbData: (pw.len() * 2) as u32,
+        lpData: pw.as_ptr() as *mut c_void,
+    };
+    let mut r = 0usize;
+    unsafe {
+        let mut sh_pid = 0u32;
+        GetWindowThreadProcessId(sh, Some(&mut sh_pid));
+        if sh_pid != 0 {
+            let _ = AllowSetForegroundWindow(sh_pid);
+        }
+        SendMessageTimeoutW(sh, WM_COPYDATA, WPARAM(hwnd.0 as usize), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 1000, Some(&mut r)).0 != 0 && r == 1
+    }
+}
+
 /// Avisa o Shell qual arquivo o Finder está prestes a abrir (duplo clique), para que o interceptor de
 /// `OpenWith.exe -Embedding` encontre o caminho caso o arquivo não tenha aplicativo padrão no Windows.
 pub fn avisar_shell_abrir(hwnd: HWND, path: &str) {
@@ -774,29 +795,7 @@ fn show_mac_menu(screen: POINT, folder: &str, paths: &[String]) {
             }
         }
         M_OTHER => {
-            let mut handled = false;
-            if paths.len() == 1 {
-                if let Some(sh) = find_window("ShellMensagens") {
-                    let pw = wz(&paths[0]);
-                    let cd = COPYDATASTRUCT {
-                        dwData: 0x4142_5243,
-                        cbData: (pw.len() * 2) as u32,
-                        lpData: pw.as_ptr() as *mut c_void,
-                    };
-                    let mut r = 0usize;
-                    unsafe {
-                        let mut sh_pid = 0u32;
-                        GetWindowThreadProcessId(sh, Some(&mut sh_pid));
-                        if sh_pid != 0 {
-                            let _ = AllowSetForegroundWindow(sh_pid);
-                        }
-                        if SendMessageTimeoutW(sh, WM_COPYDATA, WPARAM(hwnd.0 as usize), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 1000, Some(&mut r)).0 != 0 && r == 1 {
-                            handled = true;
-                        }
-                    }
-                }
-            }
-            if !handled {
+            if paths.len() != 1 || !abrir_com_folha(hwnd, &paths[0]) {
                 let _ = shellmenu::invoke_verb(hwnd, &base, paths, "openas");
             }
         }
