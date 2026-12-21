@@ -2926,6 +2926,20 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 post(WM_APP + 176, 0, 0);
                 return LRESULT(1);
             }
+            0x4142_5243 => {
+                // 'ABRC': o Finder (Abrir Com › Outro…) pede a folha "Escolher Aplicativo" do Mac para um arquivo
+                if !remetente_wacos(w_) || !crate::abrir_com::ligado() {
+                    return LRESULT(0);
+                }
+                let Some(p) = copydata_text(cd, 4096) else { return LRESULT(0) };
+                if !std::path::Path::new(&p).exists() {
+                    return LRESULT(0);
+                }
+                shell::na_interface(Box::new(move || {
+                    crate::abrir_com::escolher_aplicativo(&p, HWND::default());
+                }));
+                return LRESULT(1);
+            }
             0x4B43_4F44 => {
                 // 'DOCK': um app do WacOS pede para fixar um atalho no Dock (o Safari, em Arquivo > Adicionar ao Dock),
                 // pelo mesmo caminho de um programa solto no Dock. Só de quem é da pasta do WacOS

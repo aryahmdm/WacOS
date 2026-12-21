@@ -758,7 +758,31 @@ fn show_mac_menu(screen: POINT, folder: &str, paths: &[String]) {
             }
         }
         M_OTHER => {
-            let _ = shellmenu::invoke_verb(hwnd, &base, paths, "openas");
+            let mut handled = false;
+            if paths.len() == 1 {
+                if let Some(sh) = find_window("ShellMensagens") {
+                    let pw = wz(&paths[0]);
+                    let cd = COPYDATASTRUCT {
+                        dwData: 0x4142_5243,
+                        cbData: (pw.len() * 2) as u32,
+                        lpData: pw.as_ptr() as *mut c_void,
+                    };
+                    let mut r = 0usize;
+                    unsafe {
+                        let mut sh_pid = 0u32;
+                        GetWindowThreadProcessId(sh, Some(&mut sh_pid));
+                        if sh_pid != 0 {
+                            let _ = AllowSetForegroundWindow(sh_pid);
+                        }
+                        if SendMessageTimeoutW(sh, WM_COPYDATA, WPARAM(hwnd.0 as usize), LPARAM(&cd as *const _ as isize), SMTO_ABORTIFHUNG, 1000, Some(&mut r)).0 != 0 && r == 1 {
+                            handled = true;
+                        }
+                    }
+                }
+            }
+            if !handled {
+                let _ = shellmenu::invoke_verb(hwnd, &base, paths, "openas");
+            }
         }
         M_TRASH => run_verb("delete"),
         M_INFO => get_info(if paths.is_empty() { vec![folder.to_string()] } else { paths.to_vec() }),
