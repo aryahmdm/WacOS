@@ -1531,6 +1531,10 @@ pub fn take_over(h: HWND) {
             SendMessageW(h, undo, WPARAM(0), LPARAM(0));
             n += 1;
         }
+        // limpa MacJanelaLeve órfã (sem leve_proc) para não entrar em loop infinito de soltou/pegou
+        if !GetPropW(h, PROP_LEVE).0.is_null() && !GetWindowSubclass(h, Some(leve_proc), LEVE_ID, None).as_bool() {
+            let _ = RemovePropW(h, PROP_LEVE);
+        }
     }
 }
 /// apareceu janela de jogo neste processo: a DLL não faz mais nada aqui
