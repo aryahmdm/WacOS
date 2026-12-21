@@ -1093,7 +1093,9 @@ pub fn lights_layout(i: &Info) -> (f32, f32, f32) {
     }
     // barra própria (Chrome e afins): como o Chrome do Mac; Zen sem botões à direita usa o espaçamento compacto do macOS
     if i.custom && !i.tool && !leopard::on() {
-        if i.sem_botoes_dir {
+        if i.ardia {
+            (lx0, lpitch, lr) = (14.0, 20.0, 7.0);
+        } else if i.sem_botoes_dir {
             (lx0, lpitch, lr) = (16.0, 20.0, 6.0);
         } else {
             (lx0, lpitch, lr) = (19.0, 23.0, 7.0);
@@ -1131,7 +1133,7 @@ pub fn light_x(i: &Info, k: usize, ww: f32) -> f32 {
 /// largura (pt) da faixa da esquerda na barra própria: só até 6 pt depois do verde
 pub fn patch_l(i: &Info) -> f32 {
     if i.ardia && !lights_right(i) {
-        return 82.0; // cobre ... - □ × na esquerda da barra lateral sem tocar em "Personal"
+        return 90.0; // cobre ... - □ × (0..75) + cópia do "..." (70..86) sem tocar em "Personal"/toggle (96+)
     }
     let (lx0, lp, lr) = lights_layout(i);
     let w = lx0 + 2.0 * lp + lr + 6.0;
@@ -1321,7 +1323,7 @@ pub fn dc_soltar(i: &mut Info) {
 /// as miniaturas ao vivo (DWM) da própria janela na faixa: o grupo movido e o ˅ do Chrome na ponta direita
 pub fn minis(i: &mut Info) {
     unsafe {
-        if i.filho {
+        if i.filho || i.ardia {
             // faixa filha: o grupo e o ˅ vão desenhados nela (img_grupo/img_seta), sem miniatura
             if i.th_grupo != 0 {
                 let _ = DwmUnregisterThumbnail(i.th_grupo);
@@ -1688,7 +1690,7 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
             b.SetColor(&cor_d2d(i.left_color, 1.0));
             rt.FillRectangle(&rf(ox + i.vazio_x0 as f32 / sc, 0.0, ox + i.vazio_x1 as f32 / sc, bh.min(hh)), b);
         }
-        if i.filho {
+        if i.filho || i.ardia {
             // o grupo movido e o ˅ (cópias da foto do app), no lugar deles na faixa
             let fr = frame_rect(owner);
             let (ox, oy) = ((fr.left - r.left) as f32 / sc, (fr.top - r.top) as f32 / sc);
