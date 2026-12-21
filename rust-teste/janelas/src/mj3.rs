@@ -378,23 +378,7 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                 let st = i.style as u32;
                 if k >= 0 && k == i.press {
                     if k == 0 {
-                        if i.ardia {
-                            // Ardia (GpuiFast::Window): SC_CLOSE na janela de Settings encerra o navegador inteiro;
-                            // clica direto no botão "×" interno do Ardia (dx 72 na principal, dx 54 em Settings)
-                            let f = frame_rect(i.owner);
-                            let sc_ = scale(i.owner);
-                            let mut a = POINT {
-                                x: f.left + (if i.chunk_w > 0 { 72.0 } else { 54.0 } * sc_) as i32,
-                                y: f.top + (20.0 * sc_) as i32,
-                            };
-                            let _ = ScreenToClient(i.owner, &mut a);
-                            let lp = makelparam(a.x, a.y);
-                            let _ = PostMessageW(i.owner, WM_MOUSEMOVE, WPARAM(0), lp);
-                            let _ = PostMessageW(i.owner, WM_LBUTTONDOWN, WPARAM(1), lp);
-                            let _ = PostMessageW(i.owner, WM_LBUTTONUP, WPARAM(0), lp);
-                        } else {
-                            let _ = PostMessageW(i.owner, WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
-                        }
+                        let _ = PostMessageW(i.owner, WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
                     } else if k == 1 && st & WS_MINIMIZEBOX.0 != 0 {
                         notify_minimize(i.owner);
                         let _ = ShowWindow(i.owner, SW_MINIMIZE);
