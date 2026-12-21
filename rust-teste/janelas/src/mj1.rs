@@ -2806,10 +2806,10 @@ pub fn medir_botoes(i: &mut Info) {
                 i.chunk_w = 0;
                 i.img_grupo.clear();
             }
-            // o teste do Compact Mode (80 ms) só na janela principal do Zen: o diálogo de Ajustes não tem barra lateral
-            if !i.overlay.0.is_null() && class_name(i.owner) == "MozillaWindowClass" {
+            // o teste do Compact Mode (80-100 ms) na janela principal do Zen e no Ardia
+            if !i.overlay.0.is_null() && (class_name(i.owner) == "MozillaWindowClass" || i.ardia) {
                 unsafe {
-                    SetTimer(i.overlay, 13, 80, None); // 13: o 12 é o do menu do ˅ do Chromium
+                    SetTimer(i.overlay, 13, if i.ardia { 100 } else { 80 }, None); // 13: o 12 é o do menu do ˅ do Chromium
                 }
             }
         } else if !i.overlay.0.is_null() {
@@ -2825,6 +2825,10 @@ pub fn medir_botoes(i: &mut Info) {
 /// Quando recolhida no Compact Mode, o ponto cai na página web (HTCLIENT) e escondemos os semáforos; ao passar o mouse
 /// na borda esquerda e a barra reaparecer, os semáforos voltam junto com ela.
 pub fn zen_compact_check(i: &mut Info) {
+    if i.ardia {
+        ardia_compact_check(i);
+        return;
+    }
     if !i.custom || !i.sem_botoes_dir || i.hover_lights || i.press >= 0 || class_name(i.owner) != "MozillaWindowClass" {
         return;
     }
@@ -2848,6 +2852,86 @@ pub fn zen_compact_check(i: &mut Info) {
         unsafe { SendMessageW(i.owner, WM_NCHITTEST, WPARAM(0), l) }.0 as u32
     };
     let oculto = ht(18.0) != HTCAPTION && ht(26.0) != HTCAPTION;
+    if oculto != i.oculto_compact {
+        i.oculto_compact = oculto;
+        place_overlay(i);
+    }
+}
+/// Ardia Browser (Compact Mode): quando a barra lateral recolhe, o Ardia mostra uma pílula flutuante no canto
+/// superior direito com um botão vermelho de fechar ("×"). Detecta esse círculo vermelho no canto direito visível
+/// para esconder os semáforos da esquerda (evitando botões duplicados) e trazê-los de volta quando a barra abrir.
+fn ardia_compact_check(i: &mut Info) {
+    if !i.custom || !i.ardia || i.hover_lights || i.press >= 0 || !visible(i.owner) || iconic(i.owner) || fullscreen(i.owner) {
+        return;
+    }
+    if lights_right(i) {
+        if i.oculto_compact {
+            i.oculto_compact = false;
+            place_overlay(i);
+        }
+        return;
+    }
+    let f = frame_rect(i.owner);
+    let sc = scale(i.owner);
+    // Janela de Settings / diálogos pequenos não têm Compact Mode
+    if f.right - f.left < (1000.0 * sc) as i32 {
+        if i.oculto_compact {
+            i.oculto_compact = false;
+            place_overlay(i);
+        }
+        return;
+    }
+    let px_check = POINT { x: f.right - (20.0 * sc) as i32, y: f.top + (20.0 * sc) as i32 };
+    let vis_dir = unsafe {
+        let hit = WindowFromPoint(px_check);
+        !hit.0.is_null() && GetAncestor(hit, GA_ROOT) == i.owner
+    };
+    if !vis_dir {
+        return;
+    }
+    let rw = (44.0 * sc).round() as i32;
+    let rh = (32.0 * sc).round() as i32;
+    let sx = f.right - rw - (4.0 * sc).round() as i32;
+    let sy = f.top + (6.0 * sc).round() as i32;
+    if rw <= 0 || rh <= 0 {
+        return;
+    }
+    let red = unsafe {
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(screen);
+        let bi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: rw,
+                biHeight: -rh,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut cnt = 0i32;
+        if let Ok(bmp) = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            let old = SelectObject(mem, bmp);
+            let _ = BitBlt(mem, 0, 0, rw, rh, screen, sx, sy, SRCCOPY);
+            let px = std::slice::from_raw_parts(bits as *const u32, (rw * rh) as usize);
+            for &c in px {
+                let r = ((c >> 16) & 0xFF) as i32;
+                let g = ((c >> 8) & 0xFF) as i32;
+                let b = (c & 0xFF) as i32;
+                if r > 160 && r > g + 60 && r > b + 60 {
+                    cnt += 1;
+                }
+            }
+            SelectObject(mem, old);
+            let _ = DeleteObject(bmp);
+        }
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        cnt
+    };
+    let oculto = red >= ((20.0 * sc * sc) as i32).max(16);
     if oculto != i.oculto_compact {
         i.oculto_compact = oculto;
         place_overlay(i);

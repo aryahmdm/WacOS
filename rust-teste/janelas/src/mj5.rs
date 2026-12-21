@@ -889,6 +889,9 @@ pub fn attach(h: HWND, mode: i32) {
             if i.cromo {
                 SetTimer(i.overlay, 12, 40, None); // o menu do ˅ do próprio app (mj3, timer 12)
             }
+            if i.ardia {
+                SetTimer(i.overlay, 13, 100, None); // Compact Mode do Ardia
+            }
             if i.custom && exe_name() == "zen.exe" {
                 medir_botoes(i);
             }
