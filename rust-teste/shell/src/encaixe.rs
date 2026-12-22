@@ -393,7 +393,7 @@ fn candidate(h: HWND) -> bool {
         }
         let st = GetWindowLongW(h, GWL_STYLE) as u32;
         let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
-        st & WS_THICKFRAME.0 != 0 && st & WS_CHILD.0 == 0 && ex & WS_EX_NOACTIVATE.0 == 0
+        (st & WS_THICKFRAME.0 != 0 || crate::principal::electron_sem_moldura(h)) && st & WS_CHILD.0 == 0 && ex & WS_EX_NOACTIVATE.0 == 0
     }
 }
 unsafe extern "system" fn on_event(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, _: i32, _: u32, _: u32) {

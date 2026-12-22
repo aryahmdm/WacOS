@@ -449,7 +449,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         if i.coluna_pt == 0 && !semaforos_direita() {
             medir_seta(i, at, &dist3, bg, x0, x1, y0, ya, yb, sc);
         }
-    } else if !i.sem_botoes_dir && !semaforos_direita() {
+    } else if (!i.sem_botoes_dir || exe_name() == "orca.exe") && !semaforos_direita() {
         // só numa faixa de ±10 pt em volta do centro dos botões
         let cy = y0 + (lights_y(i, bh as f32 / sc) * sc) as i32;
         let (ba, bb) = (ya.max(cy - (10.0 * sc) as i32), yb.min(cy + (10.0 * sc) as i32));
@@ -766,8 +766,8 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         img_mudou |= copia(&mut i.img_seta, x0 + i.seta_x, y0 + i.seta_y, i.seta_w, i.seta_h);
         img_mudou |= copia(&mut i.img_grupo_r, x0 + i.gr_src, y0 + i.gr_top, i.gr_w, i.gr_h);
     }
-    if abas_reservadas {
-        recusa = false; // Chrome com o gancho: o espaço é aberto pelo próprio Chrome
+    if abas_reservadas || exe_name() == "orca.exe" {
+        recusa = false; // Chrome com o gancho / Orca: os semáforos ficam sempre à mostra
         porque = 0;
     }
     // (issue #497) trocar de aba, passar o mouse num ícone ou um quadro do app no meio do desenho mudava a medida por um

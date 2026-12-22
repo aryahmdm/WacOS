@@ -190,10 +190,19 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
             }
             if w_.0 == 0 && l.0 == 0 {
                 if i.custom {
-                    if !zoomed(h) {
-                        let _ = ShowWindow(h, SW_MAXIMIZE);
+                    // Encaixe na borda superior (estilo macOS Sequoia "Fill"): mantém a janela em modo windowed
+                    // preenchendo a área útil (redimensionável e com cantos arredondados nativos), em vez de SW_MAXIMIZE.
+                    if !i.tiled && !i.zoomed {
+                        i.before = s;
                     }
-                    i.tiled = false;
+                    if zoomed(h) {
+                        let _ = ShowWindow(h, SW_RESTORE);
+                    }
+                    let z = zoom_rect(i);
+                    let extra = if electron_sem_moldura(h) { SWP_NOSENDCHANGING } else { SET_WINDOW_POS_FLAGS(0) };
+                    let _ = SetWindowPos(h, None, z.left, z.top, z.right - z.left, z.bottom - z.top, SWP_NOZORDER | SWP_NOACTIVATE | extra);
+                    i.tiled = true;
+                    update_shadow(i);
                     return LRESULT(1);
                 }
                 if !i.zoomed {
@@ -216,7 +225,8 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 let _ = ShowWindow(h, SW_RESTORE);
             }
             let (il, it, ir, ib) = insets(i); // bordas invisíveis ficam para fora, como no ampliar
-            let _ = SetWindowPos(h, None, t.left - il, t.top - it, (t.right - t.left) + il + ir, (t.bottom - t.top) + it + ib, SWP_NOZORDER | SWP_NOACTIVATE);
+            let extra = if electron_sem_moldura(h) { SWP_NOSENDCHANGING } else { SET_WINDOW_POS_FLAGS(0) };
+            let _ = SetWindowPos(h, None, t.left - il, t.top - it, (t.right - t.left) + il + ir, (t.bottom - t.top) + it + ib, SWP_NOZORDER | SWP_NOACTIVATE | extra);
             {
                 // tamanho mínimo maior que o quarto: nos cantos de baixo/direita a janela saía da tela (#205); sobe até caber
                 let now = win_rect(h);
@@ -225,7 +235,7 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                     let dy = if now.bottom - ib > t.bottom && t.bottom >= mi.rcWork.bottom { t.bottom - (now.bottom - ib) } else { 0 };
                     let dx = if now.right - ir > t.right && t.right >= mi.rcWork.right { t.right - (now.right - ir) } else { 0 };
                     if dx != 0 || dy != 0 {
-                        let _ = SetWindowPos(h, None, now.left + dx, now.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                        let _ = SetWindowPos(h, None, now.left + dx, now.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | extra);
                     }
                 }
             }
@@ -335,10 +345,22 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 apply_region(i);
                 place_overlay(i);
                 update_shadow(i);
+                if electron_sem_moldura(h) {
+                    attach_render_ht(h);
+                }
                 if wp.flags.0 & SWP_NOZORDER.0 == 0 {
                     keep_above(i);
                 }
                 r
+            }
+            WM_NCLBUTTONDOWN if electron_sem_moldura(h)
+                && (get_style(h) as u32 & WS_THICKFRAME.0 == 0)
+                && !zoomed(h)
+                && !fullscreen(h)
+                && matches!(w_.0 as u32, HTLEFT | HTRIGHT | HTTOP | HTTOPLEFT | HTTOPRIGHT | HTBOTTOM | HTBOTTOMLEFT | HTBOTTOMRIGHT) =>
+            {
+                redimensiona_sem_moldura(h, w_.0 as u32, POINT { x: get_x_lparam(l), y: get_y_lparam(l) });
+                LRESULT(0)
             }
             WM_NCHITTEST => {
                 // o recorte corta a borda invisível de redimensionar: os 6 px de dentro da janela fazem esse papel
@@ -355,7 +377,8 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 if i.custom && !i.recusa && !i.overlay.0.is_null() && visible(i.overlay) && !MEDINDO_BOTOES.load(Ordering::SeqCst) && matches!(r.0 as u32, HTCLOSE | HTMAXBUTTON | HTMINBUTTON) {
                     return LRESULT(HTCAPTION as isize);
                 }
-                if i.rgn.cx == 0 || get_style(h) as u32 & WS_THICKFRAME.0 == 0 {
+                let sem_moldura = electron_sem_moldura(h) && !zoomed(h) && !fullscreen(h);
+                if !sem_moldura && (i.rgn.cx == 0 || get_style(h) as u32 & WS_THICKFRAME.0 == 0) {
                     return r;
                 }
                 let rv = r.0 as u32;
@@ -367,8 +390,13 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 let (il, it, ir, ib) = insets(i);
                 let f = RECT { left: wr.left + il, top: wr.top + it, right: wr.right - ir, bottom: wr.bottom - ib };
                 let sc = scale(h);
-                let (e, c) = ((6.0 * sc) as i32, (14.0 * sc) as i32);
-                let (lf, rt, tp, bt) = (p.x < f.left + e, p.x >= f.right - e, p.y < f.top + (4.0 * sc) as i32, p.y >= f.bottom - e);
+                let (e, c) = if sem_moldura {
+                    ((8.0 * sc) as i32, (16.0 * sc) as i32)
+                } else {
+                    ((6.0 * sc) as i32, (14.0 * sc) as i32)
+                };
+                let et = if sem_moldura { (6.0 * sc) as i32 } else { (4.0 * sc) as i32 };
+                let (lf, rt, tp, bt) = (p.x < f.left + e, p.x >= f.right - e, p.y < f.top + et, p.y >= f.bottom - e);
                 let (lc, rc, tc, bc) = (p.x < f.left + c, p.x >= f.right - c, p.y < f.top + c, p.y >= f.bottom - c);
                 let ht = if (tp && lc) || (lf && tc) {
                     HTTOPLEFT
@@ -771,9 +799,19 @@ pub fn attach(h: HWND, mode: i32) {
         }
         i.custom = mode == 2;
         i.aceita_integrada = mode == 1 && !i.tool && !own_app() && unified_bar(h) == 0;
-        i.recusa = i.custom; // só desenha sobre uma barra própria depois de medir espaço para os botões
+        let orca = i.custom && exe_name() == "orca.exe";
+        i.recusa = i.custom && !orca; // só desenha sobre uma barra própria depois de medir espaço para os botões (Orca: instantâneo)
         let phoenix = i.custom && jogos::discord_phoenix(&class_name(h), &exe_name());
         i.phoenix = phoenix;
+        if orca {
+            i.sem_botoes_dir = true;
+            let sc = scale(h);
+            i.bar_h = (40.0 * sc) as i32;
+            i.bar_cor = i.bar_h;
+            i.left_color = rgb(0x0B, 0x0B, 0x0B);
+            i.right_color = rgb(0x2A, 0x2A, 0x2A);
+            i.dark = true;
+        }
         if i.custom && !phoenix {
             // as cores lembradas deste programa: a faixa já abre na cor da barra dele, sem o cinza #202020 inicial
             for escuro in [false, true] {
@@ -896,6 +934,9 @@ pub fn attach(h: HWND, mode: i32) {
         apply_region(i);
         place_overlay(i);
         update_shadow(i);
+        if electron_sem_moldura(h) {
+            attach_render_ht(h);
+        }
         let zoom = G_MSG_ZOOM.load(Ordering::SeqCst);
         if zoom != 0 {
             let _ = PostMessageW(h, zoom, WPARAM(if zoomed(h) && i.style as u32 & WS_MAXIMIZEBOX.0 != 0 { 1 } else { 2 }), LPARAM(0));
@@ -903,6 +944,270 @@ pub fn attach(h: HWND, mode: i32) {
         conta(h, &format!("pegou (modo {mode}{})", if i.custom && !i.cromo { ", barra própria fora do Chromium" } else { "" }));
     }
 }
+const RENDER_HT_ID: usize = 0x4D4A_5248;
+
+unsafe extern "system" fn render_ht_proc(c: HWND, m: u32, w_: WPARAM, l: LPARAM, _: usize, data: usize) -> LRESULT {
+    crate::guarda(LRESULT(0), || {
+        if m == WM_NCDESTROY {
+            let _ = RemoveWindowSubclass(c, Some(render_ht_proc), RENDER_HT_ID);
+            return DefSubclassProc(c, m, w_, l);
+        }
+        let parent = HWND(data as *mut _);
+        if m == WM_NCHITTEST {
+            if !parent.0.is_null() && IsWindow(parent).as_bool() && !zoomed(parent) && !fullscreen(parent) && electron_sem_moldura(parent) {
+                let p = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
+                let wr = win_rect(parent);
+                let sc = scale(parent);
+                let e = (8.0 * sc) as i32;
+                let et = (6.0 * sc) as i32;
+                if p.x < wr.left + e || p.x >= wr.right - e || p.y < wr.top + et || p.y >= wr.bottom - e {
+                    return LRESULT(HTTRANSPARENT as isize);
+                }
+            }
+        }
+        // Orca: permite arrastar a janela puxando qualquer ponto da faixa de topo (40 pt) sem quebrar cliques em botões
+        if m == WM_LBUTTONDOWN && !parent.0.is_null() && IsWindow(parent).as_bool() && exe_name() == "orca.exe" && electron_sem_moldura(parent) {
+            let mut sp = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
+            let _ = ClientToScreen(c, &mut sp);
+            let wr = win_rect(parent);
+            let sc = scale(parent);
+            let bar_h = (40.0 * sc) as i32;
+            let edge = (8.0 * sc) as i32;
+            if sp.y >= wr.top && sp.y < wr.top + bar_h && sp.x >= wr.left + (72.0 * sc) as i32 && sp.x < wr.right - edge {
+                if DragDetect(c, sp).as_bool() {
+                    arrasta_sem_moldura(parent, sp);
+                    return LRESULT(0);
+                }
+                // clique simples (não arrastou): entrega o clique completo ao botão do Orca
+                let _ = DefSubclassProc(c, WM_LBUTTONDOWN, w_, l);
+                let mut cur = POINT::default();
+                let _ = GetCursorPos(&mut cur);
+                let _ = ScreenToClient(c, &mut cur);
+                let lp_up = makelparam(cur.x, cur.y);
+                return DefSubclassProc(c, WM_LBUTTONUP, WPARAM(0), lp_up);
+            }
+        }
+        DefSubclassProc(c, m, w_, l)
+    })
+}
+
+unsafe fn attach_render_ht(h: HWND) {
+    if let Some(c) = filha_classe(h, "Chrome_RenderWidgetHostHWND") {
+        let mut r = 0usize;
+        if !GetWindowSubclass(c, Some(render_ht_proc), RENDER_HT_ID, Some(&mut r)).as_bool() {
+            let _ = SetWindowSubclass(c, Some(render_ht_proc), RENDER_HT_ID, h.0 as usize);
+        }
+    }
+}
+
+unsafe fn detach_render_ht(h: HWND) {
+    if let Some(c) = filha_classe(h, "Chrome_RenderWidgetHostHWND") {
+        let _ = RemoveWindowSubclass(c, Some(render_ht_proc), RENDER_HT_ID);
+    }
+}
+
+pub unsafe fn arrasta_sem_moldura(h: HWND, pt0_in: POINT) {
+    let mut pt0 = pt0_in;
+    let _ = GetCursorPos(&mut pt0);
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let has_mi = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool();
+    let wa = mi.rcWork;
+    let mut wr0 = win_rect(h);
+    let cobre = has_mi
+        && (wr0.left - wa.left).abs() <= 24
+        && (wr0.top - wa.top).abs() <= 24
+        && (wr0.right - wa.right).abs() <= 24
+        && (wr0.bottom - wa.bottom).abs() <= 24;
+    let was_tiled = info_subclass(h).is_some_and(|i| i.tiled);
+    if let Some(i) = info_subclass(h) {
+        i.moving = true;
+    }
+    if zoomed(h) || cobre || was_tiled {
+        let fx = ((pt0.x - wr0.left) as f32 / (wr0.right - wr0.left).max(1) as f32).clamp(0.05, 0.95);
+        let dy = (pt0.y - wr0.top).clamp(0, 48);
+        if zoomed(h) {
+            let _ = ShowWindow(h, SW_RESTORE);
+        }
+        let target = if let Some(i) = info_subclass(h) {
+            i.tiled = false;
+            let b = i.before;
+            let b_cobre = has_mi
+                && (b.left - wa.left).abs() <= 24
+                && (b.top - wa.top).abs() <= 24
+                && (b.right - wa.right).abs() <= 24
+                && (b.bottom - wa.bottom).abs() <= 24;
+            if !b_cobre && (b.right - b.left) >= 400 && (b.bottom - b.top) >= 300 {
+                (b.right - b.left, b.bottom - b.top)
+            } else {
+                (((wa.right - wa.left) * 3 / 4).max(480), ((wa.bottom - wa.top) * 3 / 4).max(360))
+            }
+        } else {
+            (((wa.right - wa.left) * 3 / 4).max(480), ((wa.bottom - wa.top) * 3 / 4).max(360))
+        };
+        let (nw, nh) = target;
+        let nx = pt0.x - (fx * nw as f32).round() as i32;
+        let mut ny = pt0.y - dy;
+        if has_mi && mi.rcWork.top > mi.rcMonitor.top && ny < mi.rcWork.top {
+            ny = mi.rcWork.top;
+        }
+        let _ = SetWindowPos(h, None, nx, ny, nw, nh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+        wr0 = win_rect(h);
+    }
+    let start_normal = wr0;
+    let _ = SetForegroundWindow(h);
+    SetCapture(h);
+    let mut last_x = wr0.left;
+    let mut last_y = wr0.top;
+    let mut snap_k = 0i32;
+    let mut snap_r = RECT::default();
+    let mut cancelled = false;
+    let mut msg = MSG::default();
+    while GetCapture() == h && GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        match msg.message {
+            WM_MOUSEMOVE => {
+                // drena movimentos acumulados na fila: zero atraso ao arrastar
+                let mut next = MSG::default();
+                while PeekMessageW(&mut next, None, WM_MOUSEMOVE, WM_MOUSEMOVE, PM_REMOVE).as_bool() {}
+                let mut c = POINT::default();
+                let _ = GetCursorPos(&mut c);
+                let nx = wr0.left + (c.x - pt0.x);
+                let mut ny = wr0.top + (c.y - pt0.y);
+                let mut mi_c = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+                if GetMonitorInfoW(MonitorFromPoint(c, MONITOR_DEFAULTTONEAREST), &mut mi_c).as_bool()
+                    && mi_c.rcWork.top > mi_c.rcMonitor.top
+                    && ny < mi_c.rcWork.top
+                {
+                    ny = mi_c.rcWork.top;
+                }
+                if nx != last_x || ny != last_y {
+                    last_x = nx;
+                    last_y = ny;
+                    let _ = SetWindowPos(h, None, nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+                }
+                if let Some(i) = info_subclass(h) {
+                    let (k, t) = snap_target(i);
+                    snap_k = k;
+                    snap_r = t;
+                    if k != 0 {
+                        show_preview(i, t);
+                    } else {
+                        hide_preview(i);
+                    }
+                }
+            }
+            WM_LBUTTONUP => {
+                let _ = ReleaseCapture();
+                break;
+            }
+            WM_RBUTTONDOWN | WM_CAPTURECHANGED => {
+                cancelled = true;
+                let _ = ReleaseCapture();
+                break;
+            }
+            WM_KEYDOWN if msg.wParam.0 as u16 == VK_ESCAPE.0 => {
+                cancelled = true;
+                let _ = ReleaseCapture();
+                break;
+            }
+            _ => {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+    if let Some(i) = info_subclass(h) {
+        hide_preview(i);
+        i.moving = false;
+        if !cancelled && snap_k != 0 {
+            if !i.tiled && !i.zoomed {
+                i.before = start_normal;
+            }
+            if snap_k == 2 {
+                let z = zoom_rect(i);
+                let _ = SetWindowPos(h, None, z.left, z.top, z.right - z.left, z.bottom - z.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+                i.tiled = true;
+            } else {
+                let _ = SetWindowPos(h, None, snap_r.left, snap_r.top, snap_r.right - snap_r.left, snap_r.bottom - snap_r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+                i.tiled = true;
+            }
+            apply_region(i);
+        }
+        place_overlay(i);
+        update_shadow(i);
+    }
+}
+
+unsafe fn redimensiona_sem_moldura(h: HWND, ht: u32, pt0: POINT) {
+    let wr0 = win_rect(h);
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let has_mi = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool();
+    let min_w = (400.0 * scale(h)) as i32;
+    let min_h = (300.0 * scale(h)) as i32;
+    let left_edge = matches!(ht, HTLEFT | HTTOPLEFT | HTBOTTOMLEFT);
+    let right_edge = matches!(ht, HTRIGHT | HTTOPRIGHT | HTBOTTOMRIGHT);
+    let top_edge = matches!(ht, HTTOP | HTTOPLEFT | HTTOPRIGHT);
+    let bottom_edge = matches!(ht, HTBOTTOM | HTBOTTOMLEFT | HTBOTTOMRIGHT);
+    if let Some(i) = info_subclass(h) {
+        i.moving = true;
+    }
+    let _ = SetForegroundWindow(h);
+    SetCapture(h);
+    let mut last_r = wr0;
+    let mut msg = MSG::default();
+    while GetCapture() == h && GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        match msg.message {
+            WM_MOUSEMOVE => {
+                let mut next = MSG::default();
+                while PeekMessageW(&mut next, None, WM_MOUSEMOVE, WM_MOUSEMOVE, PM_REMOVE).as_bool() {}
+                let mut c = POINT::default();
+                let _ = GetCursorPos(&mut c);
+                let dx = c.x - pt0.x;
+                let dy = c.y - pt0.y;
+                let mut r = wr0;
+                if left_edge {
+                    r.left = (wr0.left + dx).min(wr0.right - min_w);
+                }
+                if right_edge {
+                    r.right = (wr0.right + dx).max(wr0.left + min_w);
+                }
+                if top_edge {
+                    let mut nt = (wr0.top + dy).min(wr0.bottom - min_h);
+                    if has_mi && mi.rcWork.top > mi.rcMonitor.top && nt < mi.rcWork.top {
+                        nt = mi.rcWork.top;
+                    }
+                    r.top = nt;
+                }
+                if bottom_edge {
+                    r.bottom = (wr0.bottom + dy).max(wr0.top + min_h);
+                }
+                if r != last_r {
+                    last_r = r;
+                    let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+                }
+            }
+            WM_LBUTTONUP | WM_RBUTTONDOWN | WM_CAPTURECHANGED => {
+                let _ = ReleaseCapture();
+                break;
+            }
+            WM_KEYDOWN if msg.wParam.0 as u16 == VK_ESCAPE.0 => {
+                let _ = ReleaseCapture();
+                break;
+            }
+            _ => {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+    if let Some(i) = info_subclass(h) {
+        i.moving = false;
+        i.layout_at = 0;
+        apply_region(i);
+        place_overlay(i);
+        update_shadow(i);
+    }
+}
+
 /// os controles do Mac valem nesta janela: controles_mac=1 (Ajustes), o programa fora de native_controls_apps, sem alto
 /// contraste, a janela com a barra do Windows (as de barra própria são Chromium, Electron, WinUI...: outro desenho) e
 /// HKCU\Software\ShellProprio\MacJanela\Controles diferente de 0 (o desliga antigo). Diálogos (#32770) como antes;
@@ -1079,6 +1384,7 @@ pub unsafe fn detach(h: HWND, ip: *mut Info) {
         let _ = DwmSetWindowAttribute(h, DWMWA_NCRENDERING_POLICY, &on as *const _ as *const _, 4);
     }
     if i.custom {
+        detach_render_ht(h);
         for p in [w!("MacJanelaAmpliada"), PROP, prop_info(), w!("MacJanelaPropria"), w!("MacJanelaAbas")] {
             let _ = RemovePropW(h, p);
         }
@@ -1291,7 +1597,7 @@ unsafe fn attach_cantos(h: HWND) {
     let st = WINDOW_STYLE(get_style(h) as u32);
     let ex = WINDOW_EX_STYLE(get_ex(h) as u32);
     let r = win_rect(h);
-    if !st.contains(WS_THICKFRAME | WS_MAXIMIZEBOX) || st.contains(WS_CHILD)
+    if (!st.contains(WS_THICKFRAME | WS_MAXIMIZEBOX) && !electron_sem_moldura(h)) || st.contains(WS_CHILD)
         || (ex & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)).0 != 0
         || r.right - r.left < 300 || r.bottom - r.top < 200
         || !comum::ampliacao::cantos_ao_maximizar()
@@ -1299,7 +1605,7 @@ unsafe fn attach_cantos(h: HWND) {
         return;
     }
     let cls = class_name(h);
-    if !((cls == "Chrome_WidgetWin_1" && processo_chromium()) || jogos::classe_barra_propria(&cls)) {
+    if !((cls == "Chrome_WidgetWin_1" && processo_chromium()) || jogos::classe_barra_propria(&cls) || jogos::discord_phoenix(&cls, &exe_name())) {
         return;
     }
     if SetWindowSubclass(h, Some(cantos_proc), CANTOS_ID, 0).as_bool() {
@@ -1384,6 +1690,72 @@ pub unsafe extern "system" fn leve_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM, 
         if m == WM_MOVING && l.0 != 0 && clamp_top_drag(h, l.0 as *mut RECT) {
             return LRESULT(1); // não passa por cima da barra de menus
         }
+        if m == WM_GETMINMAXINFO && l.0 != 0 && electron_sem_moldura(h) {
+            let r = DefSubclassProc(h, m, w_, l);
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() && mi.rcWork != mi.rcMonitor {
+                let mmi = &mut *(l.0 as *mut MINMAXINFO);
+                mmi.ptMaxPosition.x = mi.rcWork.left - mi.rcMonitor.left;
+                mmi.ptMaxPosition.y = mi.rcWork.top - mi.rcMonitor.top;
+                mmi.ptMaxSize.x = mi.rcWork.right - mi.rcWork.left;
+                mmi.ptMaxSize.y = mi.rcWork.bottom - mi.rcWork.top;
+            }
+            return r;
+        }
+        if m == WM_WINDOWPOSCHANGING && l.0 != 0 && !iconic(h) && electron_sem_moldura(h) {
+            let wp_in = *(l.0 as *const WINDOWPOS);
+            let r = DefSubclassProc(h, m, w_, l);
+            let wp = &mut *(l.0 as *mut WINDOWPOS);
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let has_mi = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool();
+            if has_mi && !zoomed(h) && wp_in.y > -30000 {
+                let mon_w = mi.rcMonitor.right - mi.rcMonitor.left;
+                let mon_h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+                let app_forçou_tela_cheia = wp.flags.0 & (SWP_NOMOVE.0 | SWP_NOSIZE.0) == 0
+                    && wp.x <= mi.rcMonitor.left
+                    && wp.y <= mi.rcMonitor.top
+                    && wp.cx >= mon_w
+                    && wp.cy >= mon_h;
+                let pedido_menor = (wp_in.flags.0 & SWP_NOMOVE.0 == 0 && (wp_in.x != wp.x || wp_in.y != wp.y))
+                    || (wp_in.flags.0 & SWP_NOSIZE.0 == 0 && (wp_in.cx != wp.cx || wp_in.cy != wp.cy));
+                if app_forçou_tela_cheia && pedido_menor {
+                    if wp_in.flags.0 & SWP_NOMOVE.0 == 0 {
+                        wp.x = wp_in.x;
+                        wp.y = wp_in.y;
+                    } else {
+                        wp.flags |= SWP_NOMOVE;
+                    }
+                    if wp_in.flags.0 & SWP_NOSIZE.0 == 0 {
+                        wp.cx = wp_in.cx;
+                        wp.cy = wp_in.cy;
+                    } else {
+                        wp.flags |= SWP_NOSIZE;
+                    }
+                }
+            }
+            if has_mi && wp.flags.0 & SWP_NOMOVE.0 == 0 && wp.y > -30000 {
+                if mi.rcWork.top > mi.rcMonitor.top
+                    && wp.y < mi.rcWork.top
+                    && wp.y >= mi.rcMonitor.top - 16
+                {
+                    wp.y = mi.rcWork.top;
+                    if wp.flags.0 & SWP_NOSIZE.0 == 0 {
+                        if wp.y + wp.cy > mi.rcWork.bottom {
+                            wp.cy = (mi.rcWork.bottom - wp.y).max(200);
+                        }
+                    } else {
+                        let wr = win_rect(h);
+                        let cur_h = wr.bottom - wr.top;
+                        if wp.y + cur_h > mi.rcWork.bottom {
+                            wp.flags = SET_WINDOW_POS_FLAGS(wp.flags.0 & !SWP_NOSIZE.0);
+                            wp.cx = wr.right - wr.left;
+                            wp.cy = (mi.rcWork.bottom - wp.y).max(200);
+                        }
+                    }
+                }
+            }
+            return r;
+        }
         // só quando o tamanho mudou: o Chromium troca a moldura já marcado como maximizado e antes de crescer
         if m == WM_WINDOWPOSCHANGED && l.0 != 0 && (*(l.0 as *const WINDOWPOS)).flags.0 & SWP_NOSIZE.0 == 0 && !iconic(h) {
             let _ = SetPropW(h, PROP_LEVE, HANDLE(if zoomed(h) { 2 } else { 1 } as *mut _));
@@ -1464,7 +1836,7 @@ pub fn attach_leve(h: HWND) {
         }
         let (st, ex) = (get_style(h) as u32, get_ex(h) as u32);
         // interface da direita para a esquerda (Spotify em árabe, WS_EX_LAYOUTRTL): nada do modo leve, a janela é espelhada
-        if st & WS_CHILD.0 != 0 || st & WS_THICKFRAME.0 == 0 || st & WS_MAXIMIZEBOX.0 == 0 || ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_LAYOUTRTL.0) != 0 {
+        if st & WS_CHILD.0 != 0 || ((st & WS_THICKFRAME.0 == 0 || st & WS_MAXIMIZEBOX.0 == 0) && !electron_sem_moldura(h)) || ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_LAYOUTRTL.0) != 0 {
             return;
         }
         if class_name(h) != "Chrome_WidgetWin_1" || !processo_chromium() || chromium_native_frame(h) {
@@ -1481,6 +1853,17 @@ pub fn attach_leve(h: HWND) {
             let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(3), &off as *const _ as *const _, 4);
             canto_leve(h);
             SetTimer(h, 0x4D43, 2000, None);
+            if electron_sem_moldura(h) && !iconic(h) {
+                let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+                if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool()
+                    && mi.rcWork.top > mi.rcMonitor.top
+                    && r.top < mi.rcWork.top
+                    && r.top >= mi.rcMonitor.top - 16
+                {
+                    let nh = (mi.rcWork.bottom - mi.rcWork.top).min(r.bottom - r.top).max(200);
+                    let _ = SetWindowPos(h, None, r.left, mi.rcWork.top, r.right - r.left, nh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+                }
+            }
             if zoomed(h) {
                 agendar_cantos(h);
             }

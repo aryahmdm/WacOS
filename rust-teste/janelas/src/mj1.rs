@@ -734,7 +734,7 @@ pub fn mode(h: HWND, showing: bool) -> i32 {
         let cls = class_name(h);
         // Zen Browser: diálogos com barra própria sem redimensionar (ex. Zen Settings = MozillaDialogClass, resizable=no) também ganham os semáforos do Mac
         let zen_dialog = matches!(cls.as_str(), "MozillaWindowClass" | "MozillaDialogClass") && exe_name() == "zen.exe" && ex & WS_EX_TOPMOST.0 == 0 && wr.right - wr.left >= 400 && wr.bottom - wr.top >= 300;
-        let redim = st & WS_THICKFRAME.0 != 0 && st & WS_MAXIMIZEBOX.0 != 0;
+        let redim = (st & WS_THICKFRAME.0 != 0 && st & WS_MAXIMIZEBOX.0 != 0) || electron_sem_moldura(h);
         if ((redim && ((cls == "Chrome_WidgetWin_1" && processo_chromium()) || jogos::classe_barra_propria(&cls) || jogos::discord_phoenix(&cls, &exe_name()))) || zen_dialog) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
             return 2;
         }
@@ -1639,7 +1639,7 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
         } else {
             0.0
         };
-        if !i.sem_botoes_dir && patch_left(i) > 0.0 {
+        if (!i.sem_botoes_dir || exe_name() == "orca.exe") && patch_left(i) > 0.0 {
             // gancho das abas: até depois do traço separador do Chrome, e com a linha de 1 px do topo dele por cima,
             // para a faixa não parecer uma caixa à parte na linha das abas
             let pl = patch_left(i) + i.sep_ext.max(0) as f32 / sc;
@@ -2210,8 +2210,20 @@ pub fn paint_nc(i: &Info) {
     }
 }
 /// tela cheia do próprio app (Ableton Ctrl+Shift+F, vídeos...): nada de cantos, contorno, faixa ou sombra, como no Mac
+/// Electron/Chromium sem moldura (ex.: Orca, frame: false): sem WS_CAPTION, WS_THICKFRAME e WS_SYSMENU,
+/// mas com WS_MAXIMIZEBOX e WS_MINIMIZEBOX (o F11 do Chrome mantém WS_SYSMENU).
+pub fn electron_sem_moldura(h: HWND) -> bool {
+    let st = get_style(h) as u32;
+    st & WS_CAPTION.0 == 0
+        && st & WS_THICKFRAME.0 == 0
+        && st & WS_SYSMENU.0 == 0
+        && st & WS_MAXIMIZEBOX.0 != 0
+        && st & WS_MINIMIZEBOX.0 != 0
+        && class_name(h) == "Chrome_WidgetWin_1"
+        && processo_chromium()
+}
 pub fn fullscreen(h: HWND) -> bool {
-    if iconic(h) {
+    if iconic(h) || electron_sem_moldura(h) {
         return false;
     }
     let cr = client_rect(h);
@@ -2749,7 +2761,7 @@ pub fn medir_botoes(i: &mut Info) {
         y += 1;
     }
     MEDINDO_BOTOES.store(false, std::sync::atomic::Ordering::SeqCst);
-    let sem_dir = fim == 0 && exe_name() == "zen.exe";
+    let sem_dir = fim == 0 && matches!(exe_name().as_str(), "zen.exe" | "orca.exe");
     if fim != i.botoes_h || sem_dir != i.sem_botoes_dir {
         i.botoes_h = fim;
         i.sem_botoes_dir = sem_dir;

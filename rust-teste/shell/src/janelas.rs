@@ -510,7 +510,13 @@ fn candidate(h: HWND) -> i32 {
         if cls != "Chrome_WidgetWin_1" && cls != jogos::CLASSE_GPUI && !jogos::classe_barra_propria(&cls) {
             return 0;
         }
-        if st.contains(WS_THICKFRAME) && st.contains(WS_MAXIMIZEBOX) && !ex.contains(WS_EX_NOACTIVATE) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
+        let electron_sem_borda = cls == "Chrome_WidgetWin_1"
+            && !st.contains(WS_CAPTION)
+            && !st.contains(WS_THICKFRAME)
+            && !st.contains(WS_SYSMENU)
+            && st.contains(WS_MAXIMIZEBOX)
+            && st.contains(WS_MINIMIZEBOX);
+        if ((st.contains(WS_THICKFRAME) && st.contains(WS_MAXIMIZEBOX)) || electron_sem_borda) && !ex.contains(WS_EX_NOACTIVATE) && wr.right - wr.left >= 300 && wr.bottom - wr.top >= 200 {
             return 2;
         }
         0
@@ -674,7 +680,9 @@ unsafe extern "system" fn on_create(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32,
     }
     let sty = WINDOW_STYLE(GetWindowLongW(h, GWL_STYLE) as u32);
     let ex = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
-    if sty.contains(WS_CHILD) || (ex.contains(WS_EX_TOOLWINDOW) || ex.contains(WS_EX_NOACTIVATE)) || !(sty.contains(WS_CAPTION) || sty.contains(WS_THICKFRAME)) {
+    let electron_sem_borda = !sty.contains(WS_CAPTION) && !sty.contains(WS_THICKFRAME) && !sty.contains(WS_SYSMENU)
+        && sty.contains(WS_MAXIMIZEBOX) && sty.contains(WS_MINIMIZEBOX) && class_of(h) == "Chrome_WidgetWin_1";
+    if sty.contains(WS_CHILD) || (ex.contains(WS_EX_TOOLWINDOW) || ex.contains(WS_EX_NOACTIVATE)) || !(sty.contains(WS_CAPTION) || sty.contains(WS_THICKFRAME) || electron_sem_borda) {
         return;
     }
     let mut pid = 0u32;

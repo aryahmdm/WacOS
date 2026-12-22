@@ -333,15 +333,19 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                             if comum::ampliacao::duplo_clique_barra(i.owner, i.style as u32) {
                                 return LRESULT(0); // Mesa e Dock: preencher, minimizar ou nada
                             }
-                            if i.style as u32 & WS_MAXIMIZEBOX.0 != 0 && !comum::ampliacao::alternar_cantos(i.owner, false) {
-                                let _ = ShowWindow(i.owner, if zoomed(i.owner) { SW_RESTORE } else { SW_MAXIMIZE });
+                            if i.style as u32 & WS_MAXIMIZEBOX.0 != 0 {
+                                alternar_zoom_custom(i);
                             }
                             return LRESULT(0);
                         }
                         // nada de WM_NCLBUTTONDOWN no ponto do clique: por baixo da faixa da direita estão os botões do
                         // Chromium (o clique minimizava ou fechava). Só arrasta se o ponteiro andar.
                         if DragDetect(h, sp).as_bool() {
-                            arrasta_janela(i.owner, sp);
+                            if electron_sem_moldura(i.owner) {
+                                arrasta_sem_moldura(i.owner, sp);
+                            } else {
+                                arrasta_janela(i.owner, sp);
+                            }
                         }
                         return LRESULT(0);
                     }
@@ -383,9 +387,7 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                         notify_minimize(i.owner);
                         let _ = ShowWindow(i.owner, SW_MINIMIZE);
                     } else if k == 2 && st & WS_MAXIMIZEBOX.0 != 0 && i.custom {
-                        if !comum::ampliacao::alternar_cantos(i.owner, false) {
-                            let _ = ShowWindow(i.owner, if zoomed(i.owner) { SW_RESTORE } else { SW_MAXIMIZE }); // (o Chromium ignora o SC_MAXIMIZE postado)
-                        }
+                        alternar_zoom_custom(i);
                     } else if k == 2 && st & WS_MAXIMIZEBOX.0 != 0 {
                         toggle_zoom(i);
                     }
@@ -397,6 +399,54 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
         }
     })
 }
+/// alterna maximizar/restaurar em janelas com barra própria (Chromium/Electron): quando rcNormalPosition já ocupa
+/// toda a área de trabalho (ex.: Orca), reduz para 3/4 centralizado em vez de parecer que o botão verde não fez nada
+fn alternar_zoom_custom(i: &mut Info) {
+    let h = i.owner;
+    if comum::ampliacao::alternar_cantos(h, false) {
+        return;
+    }
+    unsafe {
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let has_mi = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool();
+        let wa = mi.rcWork;
+        let cobre = |r: RECT| {
+            has_mi
+                && (r.left - wa.left).abs() <= 24
+                && (r.top - wa.top).abs() <= 24
+                && (r.right - wa.right).abs() <= 24
+                && (r.bottom - wa.bottom).abs() <= 24
+        };
+        let destino_normal = |before: RECT| {
+            if has_mi && !cobre(before) && (before.right - before.left) >= 360 && (before.bottom - before.top) >= 240 {
+                before
+            } else {
+                let w = ((wa.right - wa.left) * 3 / 4).max(480);
+                let hh = ((wa.bottom - wa.top) * 3 / 4).max(360);
+                let x = wa.left + ((wa.right - wa.left) - w) / 2;
+                let y = wa.top + ((wa.bottom - wa.top) - hh) / 2;
+                RECT { left: x, top: y, right: x + w, bottom: y + hh }
+            }
+        };
+        if zoomed(h) {
+            let _ = ShowWindow(h, SW_RESTORE);
+            if cobre(win_rect(h)) {
+                let r = destino_normal(i.before);
+                let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+            }
+        } else {
+            let cur = win_rect(h);
+            if cobre(cur) {
+                let r = destino_normal(i.before);
+                let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+            } else {
+                i.before = cur;
+                let _ = ShowWindow(h, SW_MAXIMIZE);
+            }
+        }
+    }
+}
+
 /// a faixa e os cantos ficam logo acima da janela (o Cubase traz as janelas de plug-in para a frente com
 /// SWP_NOOWNERZORDER e elas passavam por cima das próprias janelas de dono)
 pub fn keep_above(i: &Info) {

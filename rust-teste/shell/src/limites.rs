@@ -54,7 +54,7 @@ fn s() -> &'static mut S {
 fn sem_borda_cobrindo(h: HWND) -> bool {
     unsafe {
         let st = GetWindowLongW(h, GWL_STYLE) as u32;
-        if st & WS_CAPTION.0 == WS_CAPTION.0 || st & WS_CHILD.0 != 0 {
+        if st & WS_CAPTION.0 == WS_CAPTION.0 || st & WS_CHILD.0 != 0 || principal::electron_sem_moldura(h) {
             return false;
         }
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -107,7 +107,7 @@ fn candidate(h: HWND) -> bool {
         if st & WS_CHILD.0 != 0 || ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TOPMOST.0) != 0 {
             return false;
         }
-        if st & WS_CAPTION.0 == 0 && st & WS_THICKFRAME.0 == 0 {
+        if st & WS_CAPTION.0 == 0 && st & WS_THICKFRAME.0 == 0 && !principal::electron_sem_moldura(h) {
             return false; // popups sem moldura (menus, avisos, splash)
         }
         // o Organizador Visual a deixou fora da tela; ampliada pelo botão verde já ocupa a área certa
@@ -176,8 +176,9 @@ fn clamp(h: HWND, na_hora: bool) {
         }
         // só com barra de título: o jogo que sai de maximizado e logo tira a barra para a tela cheia sem borda não desce
         let com_titulo = GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
+        let electron_sem_borda = principal::electron_sem_moldura(h);
         let saiu_max = com_titulo && s().saiu_max.get(&(h.0 as isize)).is_some_and(|t| (GetTickCount().wrapping_sub(*t) as i32) < 0);
-        if !saiu_max && vis.left <= mon.left && vis.top <= mon.top && vis.right >= mon.right && vis.bottom >= mon.bottom {
+        if !saiu_max && !electron_sem_borda && vis.left <= mon.left && vis.top <= mon.top && vis.right >= mon.right && vis.bottom >= mon.bottom {
             return; // tela cheia
         }
         let (w_, hh) = (vis.right - vis.left, vis.bottom - vis.top);
@@ -188,17 +189,20 @@ fn clamp(h: HWND, na_hora: bool) {
         // acessível em qualquer monitor, preserve exatamente a posição escolhida pelo usuário.
         let title = RECT { bottom: vis.top + GetSystemMetricsForDpi(SM_CYCAPTION, GetDpiForWindow(h)).max(32), ..vis };
         let mut title_monitor = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if GetMonitorInfoW(MonitorFromRect(&title, MONITOR_DEFAULTTONULL), &mut title_monitor).as_bool()
+        if !electron_sem_borda
+            && GetMonitorInfoW(MonitorFromRect(&title, MONITOR_DEFAULTTONULL), &mut title_monitor).as_bool()
             && title_reachable(&title, &title_monitor.rcMonitor)
         {
             return;
         }
         // O Dock e a barra de menus ficam sobre a tela como superfícies próprias. Eles definem a
         // área de maximização, mas não devem puxar nem redimensionar uma janela que o usuário moveu.
-        // Só recuamos quando o quadro sai do monitor físico, mantendo a janela inteira e seu tamanho.
+        // Só recuamos quando o quadro sai do monitor físico (ou quando uma janela Electron sem moldura
+        // entra atrás da barra de menus), mantendo a janela inteira.
+        let min_top = if electron_sem_borda && wa.top > mon.top { wa.top } else { mon.top };
         let (dx, dy) = (
             keep_inside_monitor(vis.left, vis.right, mon.left, mon.right),
-            keep_inside_monitor(vis.top, vis.bottom, mon.top, mon.bottom),
+            keep_inside_monitor(vis.top, vis.bottom, min_top, mon.bottom),
         );
         if dy == 0 && dx == 0 {
             return;
@@ -530,7 +534,8 @@ pub fn maximizada(h: HWND) {
         }
         // moldura própria (Electron sem moldura e afins): maximizada, ela pinta também a borda de 8 px que o Windows deixa
         // para fora da área de trabalho, e essa faixa escura aparecia através da barra de menus (a barra parecia cortada)
-        let sem_titulo = GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0;
+        let electron_sem_borda = principal::electron_sem_moldura(h);
+        let sem_titulo = !electron_sem_borda && GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0;
         let hm = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
         let wa = principal::work_area_for(hm);
         let mut wr = RECT::default();

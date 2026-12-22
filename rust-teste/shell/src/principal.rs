@@ -1998,10 +1998,36 @@ fn preload_apps() {
         log!("pré-carga: {} KB dos apps no cache", total / 1024);
     });
 }
+/// Electron/Chromium sem moldura (ex.: Orca, frame: false): sem WS_CAPTION, WS_THICKFRAME e WS_SYSMENU,
+/// mas com WS_MAXIMIZEBOX e WS_MINIMIZEBOX (o F11 do Chrome mantém WS_SYSMENU; popups/jogos não têm os botões).
+pub(crate) fn electron_sem_moldura(h: HWND) -> bool {
+    unsafe {
+        let st = GetWindowLongW(h, GWL_STYLE) as u32;
+        if st & WS_CAPTION.0 != 0
+            || st & WS_THICKFRAME.0 != 0
+            || st & WS_SYSMENU.0 != 0
+            || st & WS_MAXIMIZEBOX.0 == 0
+            || st & WS_MINIMIZEBOX.0 == 0
+            || shell::class_name(h) != "Chrome_WidgetWin_1"
+        {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        if pid == 0 {
+            return false;
+        }
+        let path = crate::apps::exe_of_pid(pid);
+        !path.is_empty() && crate::jogos::programa_chromium(&path)
+    }
+}
 /// app da frente cobrindo o monitor inteiro (vídeo, jogo, F11): Dock e barra de menus somem, como no Mac
 pub(crate) fn is_fullscreen(mut fg: HWND) -> bool {
     unsafe {
         if fg.0.is_null() || !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() || apps::is_shell_window(fg) {
+            return false;
+        }
+        if electron_sem_moldura(fg) {
             return false;
         }
         // janela filha (animação de papel de parede dentro da mesa, YASB/Lively): conta pela de topo
