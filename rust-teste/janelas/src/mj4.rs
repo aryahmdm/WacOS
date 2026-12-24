@@ -579,7 +579,7 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
                 }
             }
         }
-    } else if !i.sem_botoes_dir && !lights_right(i) {
+    } else if (!i.sem_botoes_dir || exe_name() == "orca.exe") && !lights_right(i) {
         // apps com barra lateral de outra cor à esquerda (ex.: Orca com sidebar #0B0B0B e topo principal #2A2A2A):
         // se uma única cor diferente do bg global domina >=55% dos 160 pt da esquerda, usa ela como fundo local ali
         let bg_esq = {
@@ -926,8 +926,8 @@ fn medir_desenho(i: &mut Info, px: &[u32], ww: i32, hh: i32, at: &dyn Fn(i32, i3
         img_mudou |= copia(&mut i.img_seta, x0 + i.seta_x, y0 + i.seta_y, i.seta_w, i.seta_h);
         img_mudou |= copia(&mut i.img_grupo_r, x0 + i.gr_src, y0 + i.gr_top, i.gr_w, i.gr_h);
     }
-    if abas_reservadas {
-        recusa = false; // Chrome com o gancho: o espaço é aberto pelo próprio Chrome
+    if abas_reservadas || exe_name() == "orca.exe" {
+        recusa = false; // Chrome com o gancho / Orca: os semáforos ficam sempre à mostra
         porque = 0;
     }
     // (issue #497) trocar de aba, passar o mouse num ícone ou um quadro do app no meio do desenho mudava a medida por um

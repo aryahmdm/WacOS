@@ -92,7 +92,7 @@ pub fn zoom_rect(i: &mut Info) -> RECT {
 /// num canto = um quarto; no topo = ampliar. 0: nada, 1: encaixar em t, 2: ampliar
 pub fn snap_target(i: &Info) -> (i32, RECT) {
     let h = i.owner;
-    if i.style as u32 & WS_THICKFRAME.0 == 0 {
+    if i.style as u32 & WS_THICKFRAME.0 == 0 && !electron_sem_moldura(h) {
         return (0, RECT::default());
     }
     unsafe {
@@ -103,17 +103,30 @@ pub fn snap_target(i: &Info) -> (i32, RECT) {
             return (0, RECT::default());
         }
         let (m, wa) = (mi.rcMonitor, mi.rcWork);
-        let (e, q) = ((4.0 * scale(h)) as i32, (60.0 * scale(h)) as i32);
+        let sc = scale(h);
+        let e = ((12.0 * sc) as i32).max(1);
+        let avail = (wa.right - wa.left).min(wa.bottom - wa.top);
+        let q = ((avail as f32 * 0.15) as i32).clamp((72.0 * sc) as i32, (160.0 * sc) as i32);
         // topo: a janela para na barra de menus, então o gesto vale já com o mouse dentro da barra
-        let (l, r, t) = (c.x <= m.left + e, c.x >= m.right - 1 - e, c.y <= (m.top + e).max(wa.top));
+        let (left_lim, right_lim) = (m.left.max(wa.left) + e, m.right.min(wa.right) - 1 - e);
+        let (top_lim, bot_lim) = (m.top.max(wa.top) + e, m.bottom.min(wa.bottom) - 1 - e);
+        let (l, r, t) = (c.x <= left_lim, c.x >= right_lim, c.y <= top_lim);
         let (mx, my) = ((wa.left + wa.right) / 2, (wa.top + wa.bottom) / 2);
-        if l || r {
-            let mut rr_ = if l { RECT { left: wa.left, top: wa.top, right: mx, bottom: wa.bottom } } else { RECT { left: mx, top: wa.top, right: wa.right, bottom: wa.bottom } };
-            if c.y <= wa.top + q {
-                rr_.bottom = my;
-            } else if c.y >= wa.bottom - q {
+        let (near_top, near_bot) = (c.y <= top_lim + q, c.y >= bot_lim - q);
+        let l_corner = (l && (near_top || near_bot)) || ((c.y <= top_lim || c.y >= bot_lim) && c.x <= left_lim + q);
+        let r_corner = (r && (near_top || near_bot)) || ((c.y <= top_lim || c.y >= bot_lim) && c.x >= right_lim - q);
+        if l_corner || r_corner {
+            let lower = near_bot && (!near_top || c.y > my);
+            let mut rr_ = if l_corner { RECT { left: wa.left, top: wa.top, right: mx, bottom: wa.bottom } } else { RECT { left: mx, top: wa.top, right: wa.right, bottom: wa.bottom } };
+            if lower {
                 rr_.top = my;
+            } else {
+                rr_.bottom = my;
             }
+            return (1, rr_);
+        }
+        if l || r {
+            let rr_ = if l { RECT { left: wa.left, top: wa.top, right: mx, bottom: wa.bottom } } else { RECT { left: mx, top: wa.top, right: wa.right, bottom: wa.bottom } };
             return (1, rr_);
         }
         if t && i.style as u32 & WS_MAXIMIZEBOX.0 != 0 {
