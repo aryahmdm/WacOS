@@ -443,6 +443,39 @@ pub unsafe fn segoe(rt: &ID2D1RenderTarget, cp: u16, centro: (f32, f32), em: f32
     }
     false
 }
+/// Os três símbolos que sobraram no menu da Apple do macOS 27, nas medidas do print dele (pt): o MacBook com a tela
+/// mais apagada, a engrenagem de dentes finos e o A da App Store (que não está na SF Pro: desenho próprio). `esc` =
+/// px por pt. false para os outros glifos ou sem a fonte: quem chama segue com o `segoe`.
+pub unsafe fn menu_golden(rt: &ID2D1RenderTarget, cp: u16, centro: (f32, f32), esc: f32, b: &ID2D1Brush) -> bool {
+    let caixa = |w: f32, h: f32| crate::rf(centro.0 - w * esc / 2.0, centro.1 - h * esc / 2.0, centro.0 + w * esc / 2.0, centro.1 + h * esc / 2.0);
+    match cp {
+        0xE7F8 => {
+            let c = caixa(15.2, 8.6);
+            if !crate::sf_simbolos::draw(rt, "macbook", c, b, crate::sf_simbolos::MEDIUM, 0.0) {
+                return false;
+            }
+            // a camada secundária (a tela) que a fonte não traz separada
+            let (w, h) = (c.right - c.left, c.bottom - c.top);
+            let op = b.GetOpacity();
+            b.SetOpacity(op * 0.3);
+            rt.FillRectangle(&crate::rf(c.left + 0.171 * w, c.top + 0.158 * h, c.left + 0.829 * w, c.top + 0.86 * h), b);
+            b.SetOpacity(op);
+            true
+        }
+        0xE713 => crate::sf_simbolos::draw(rt, "gear", caixa(12.1, 12.1), b, crate::sf_simbolos::MEDIUM, 0.0),
+        0xE719 => crate::simbolo_vetor::draw(rt, "appstore", caixa(10.8, 9.6), b, 0.0, 0.45),
+        _ => false,
+    }
+}
+/// Golden Gate: a margem (pt) do texto dos itens com símbolo num menu com estes símbolos. O MacBook é mais largo e
+/// empurra a coluna (medido no macOS 27: 41 no menu da Apple, 38 nos outros)
+pub fn menu_golden_texto(mut icones: impl Iterator<Item = u16>) -> f32 {
+    if icones.any(|i| i == 0xE7F8) {
+        41.0
+    } else {
+        38.0
+    }
+}
 /// Para os desenhos de texto dos apps e do Shell: se `t` é um glifo só da Segoe (área de uso privado) e o formato
 /// `f` é o da fonte de ícones, desenha no lugar o SF Symbol (ou o desenho próprio) na posição que o glifo teria pelo
 /// alinhamento do formato. true quando desenhou; quem chama só desenha o texto se vier false.

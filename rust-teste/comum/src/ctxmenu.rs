@@ -258,7 +258,7 @@ fn tahoe() -> bool {
     t.1
 }
 /// macOS 27 Golden Gate: linhas de 24, separador de 11, 5,5 de folga e de recuo do destaque, destaque com canto 7, menu
-/// com canto 11, texto a 16 da borda (41 com símbolo) e símbolo só em Ajustes…
+/// com canto 11, texto a 16 da borda (só o item com símbolo recua) e símbolo só em Ajustes…
 fn golden() -> bool {
     let t = tahoe();
     t && if *GLASS_SET.get() { GLASS.get().golden } else { FILE_THEME.lock().unwrap().2 }
@@ -278,6 +278,10 @@ fn system1() -> bool {
 fn leopard() -> bool {
     let t = tahoe();
     !t && !system1() && if *GLASS_SET.get() { GLASS.get().leopard } else { FILE_THEME.lock().unwrap().3 }
+}
+/// Golden Gate: o item usa a coluna do ícone (o ✓ toma o lugar dele) e só o texto dele recua, como no macOS 27
+fn com_icone(m: &MItem) -> bool {
+    m.icon != 0 || m.img != 0 || m.swatch != 0
 }
 fn golden_icon(l: &str) -> bool {
     ["Ajustes", "Settings", "System Settings", "Preferências", "Preferences", "Sobre Este", "About This", "App Store", "Microsoft Store"].iter().any(|k| l.starts_with(k))
@@ -967,6 +971,8 @@ struct Level {
     scale: f32,
     /// margens do texto em pixels
     text_l: f32,
+    /// Golden Gate: a margem do texto dos itens com ícone
+    text_i: f32,
     text_r: f32,
     /// bolinha sob o mouse (fileira de etiquetas)
     dot_hover: i32,
@@ -1458,13 +1464,16 @@ unsafe fn layout(l: &mut Level, sc: f32, field_width: Option<i32>) -> (f32, f32)
     }
     let (mut has_check, mut has_sub_, mut has_icon) = (false, false, false);
     let (mut max_w, mut max_short) = (0f32, 0f32);
+    l.text_i = crate::simbolo::menu_golden_texto(its.iter().map(|m| m.icon)) * sc;
+    // o quanto o texto de um item com ícone passa da margem dos outros
+    let recuo = if golden() { l.text_i - if its.iter().any(|m| m.checked) { 26.0 } else { 16.0 } * sc } else { 0.0 };
     for m in its.iter() {
         has_check |= m.checked;
         has_sub_ |= has_sub(m);
         has_icon |= m.icon != 0 || m.img != 0 || m.swatch != 0; // a amostra usa a coluna do ícone
         if !m.sep {
             if let Some(tf) = if m.header { &l.tf_hdr } else { &l.tf } {
-                max_w = max_w.max(text_width(tf, &m.label));
+                max_w = max_w.max(text_width(tf, &m.label) + if com_icone(m) { recuo } else { 0.0 });
             }
         }
         if !m.dots.is_empty() {
@@ -1487,10 +1496,8 @@ unsafe fn layout(l: &mut Level, sc: f32, field_width: Option<i32>) -> (f32, f32)
             let _ = t.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         }
     }
-    l.text_l = (if has_icon {
-        if golden() {
-            41.0
-        } else if tahoe() {
+    l.text_l = (if has_icon && !golden() {
+        if tahoe() {
             33.0
         } else {
             ICON_TEXT_L
@@ -2065,7 +2072,7 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
             rt.DrawLine(pt(inset() * sc + 5.0 * sc, yy), pt(ww - inset() * sc - 5.0 * sc, yy), &sep, 1.0, None);
             continue;
         }
-        let trc = rf(l.text_l, r.top, ww - l.text_r, r.bottom);
+        let trc = rf(if golden() && com_icone(m) { l.text_i } else { l.text_l }, r.top, ww - l.text_r, r.bottom);
         if !m.dots.is_empty() {
             // fileira de etiquetas: bolinhas coloridas, ✓ nas marcadas, anel na do mouse
             let cy = (r.top + r.bottom) / 2.0;
@@ -2162,7 +2169,8 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
         if m.icon != 0 && !m.checked && cjk::icon_glyph_ok(app2d::dw(), m.icon) {
             if let Some(ti) = &l.tf_icon {
                 // ícone do Tahoe na coluna da esquerda: o SF Symbol do macOS quando a SF Pro está no PC
-                if !crate::simbolo::segoe(rt, m.icon, (icon_cx() * sc, cy), 13.0 * sc, &fg.cast().unwrap()) {
+                let tinta = fg.cast().unwrap();
+                if !(golden() && crate::simbolo::menu_golden(rt, m.icon, ((icon_cx() + 0.5) * sc, cy), sc, &tinta)) && !crate::simbolo::segoe(rt, m.icon, (icon_cx() * sc, cy), 13.0 * sc, &tinta) {
                     rt.DrawText(&[m.icon], ti, &rf((icon_cx() - 10.0) * sc, r.top, (icon_cx() + 10.0) * sc, r.bottom), fg, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                 }
             }

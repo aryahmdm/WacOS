@@ -73,6 +73,12 @@ struct Item {
     icon: u16,
     r: RectF,
 }
+impl Item {
+    /// Golden Gate: o item tem a coluna do símbolo (o ✓ toma o lugar dele) e só o texto dele recua
+    fn com_simbolo(&self, golden: bool) -> bool {
+        golden && self.icon != 0
+    }
+}
 struct Level {
     id: u32,
     native: HWND,
@@ -435,26 +441,37 @@ fn reveal(l: &mut Level, i: usize) {
     }
     l.scroll = l.scroll.clamp(0.0, max_scroll(l));
 }
+fn text_x(l: &Level, it: &Item, golden: bool) -> f32 {
+    if it.com_simbolo(golden) {
+        comum::simbolo::menu_golden_texto(l.items.iter().map(|i| i.icon))
+    } else {
+        l.text_l
+    }
+}
 fn measure(l: &mut Level) {
     let (tf, _) = formats();
-    let (mut max_l, mut max_s) = (0f32, 0f32);
+    let (mut max_l, mut max_s, mut max_i) = (0f32, 0f32, 0f32);
     let (mut any_sub, mut any_icon, mut any_check) = (false, false, false);
     let golden = golden_menus();
     for it in l.items.iter_mut().filter(|i| !i.sep) {
         any_check |= it.checked;
         it.icon = if backdrop::liquid() && (!golden || golden_icon(&it.label)) { auto_icon(&it.label) } else { 0 }; // Tahoe: símbolo em cada item
         any_icon |= it.icon != 0;
-        max_l = max_l.max(ui::text_width(&tf, &it.label));
+        let larg = ui::text_width(&tf, &it.label);
+        max_l = max_l.max(larg);
+        if it.com_simbolo(golden) {
+            max_i = max_i.max(larg);
+        }
         if !it.shortcut.is_empty() {
             max_s = max_s.max(ui::text_width(&tf, &it.shortcut));
         }
         any_sub |= it.sub;
     }
-    // Golden Gate: o texto a 16 só quando nenhum item tem ✓; com ✓, 26
+    let simb = comum::simbolo::menu_golden_texto(l.items.iter().map(|i| i.icon));
+    // Golden Gate: o texto a 16 só quando nenhum item tem ✓; com ✓, 26. O símbolo não empurra o menu inteiro: só o
+    // item que tem símbolo recua (text_x), como no macOS 27
     l.text_l = if golden {
-        if any_icon {
-            41.0
-        } else if any_check {
+        if any_check {
             26.0
         } else {
             16.0
@@ -464,7 +481,7 @@ fn measure(l: &mut Level) {
     } else {
         TEXTL
     };
-    l.w = 160.0f32.max(l.text_l + max_l + if max_s > 0.0 { 30.0 + max_s } else { 0.0 } + if any_sub { 22.0 } else { 0.0 } + TEXTR);
+    l.w = 160.0f32.max((l.text_l + max_l).max(if max_i > 0.0 { simb + max_i } else { 0.0 }) + if max_s > 0.0 { 30.0 + max_s } else { 0.0 } + if any_sub { 22.0 } else { 0.0 } + TEXTR);
     let tahoe = backdrop::liquid(); // medidas do menu do Tahoe: linhas de 20, separador de 9, 6 de folga
     let pad = if golden { 5.5 } else if tahoe { 6.0 } else { PADY };
     let mut y = pad;
@@ -562,12 +579,13 @@ unsafe fn paint_on(l: &Level, rt: &ID2D1DeviceContext) {
         if it.icon != 0 && !it.checked && cjk::icon_glyph_ok(ui::dw(), it.icon) {
             if let Some(fi) = &tf_icon {
                 // o SF Symbol do macOS quando a SF Pro está no PC; senão o glifo da Segoe
-                if !comum::simbolo::segoe(&rt.cast().unwrap(), it.icon, (23.0, (it.r.top + it.r.bottom) / 2.0), 13.0, &br.cast().unwrap()) {
+                let (alvo, tinta) = (rt.cast().unwrap(), br.cast().unwrap());
+                if !(golden && comum::simbolo::menu_golden(&alvo, it.icon, (23.5, cy), 1.0, &tinta)) && !comum::simbolo::segoe(&alvo, it.icon, (23.0, cy), 13.0, &tinta) {
                     rt.DrawText(&[it.icon], fi, &rf(13.0, it.r.top, 33.0, it.r.bottom), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                 }
             }
         }
-        rt.DrawText(&w(&it.label), &tf, &rf(l.text_l, it.r.top, l.w - TEXTR, it.r.bottom), &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        rt.DrawText(&w(&it.label), &tf, &rf(text_x(l, it, golden), it.r.top, l.w - TEXTR, it.r.bottom), &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         if !it.shortcut.is_empty() {
             if !hot {
                 br.SetColor(&if it.disabled { dim } else { gray });

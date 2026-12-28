@@ -205,6 +205,15 @@ pub fn rodar(out: &str, args: &[String]) -> Result<()> {
             crate::executar::foto(w, h, extra); // --painel=executar[:<texto digitado>]
         } else if nome == "alerta" {
             crate::alertas::foto_de(w, h, extra); // --painel=alerta[:tres|desligar|conflito]
+        } else if nome == "menulogo" {
+            // --painel=menulogo[:<linha destacada>]: o menu da Apple (o do logo na barra)
+            let itens = crate::menubar::logo_menu();
+            let k = ui::foto_scale();
+            let mut s = ui::GpuSurface { foto_pos: (8.0 * k, 26.0 * k), ..Default::default() };
+            if let Some(dc) = ui::gpu_begin(&mut s, (420.0 * k) as i32, (560.0 * k) as i32, k) {
+                unsafe { comum::ctxmenu::draw_on(&dc.cast().unwrap(), 0.0, 0.0, &itens, ui::dark(), extra.parse().unwrap_or(-1), 1.0) };
+                ui::gpu_end(&mut s);
+            }
         } else if nome == "menu" {
             crate::menus::foto(w, h);
         } else if nome == "progresso" {
