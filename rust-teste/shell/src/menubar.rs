@@ -1740,6 +1740,128 @@ unsafe fn txt(rt: &ID2D1RenderTarget, t: &str, tf: &IDWriteTextFormat, r: RectF,
     let r = if tema_seq() { rf(r.left, r.top - 1.0, r.right, r.bottom - 1.0) } else { r };
     rt.DrawText(&w_, tf, &r, b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
+/// Golden Gate: corpo de 23 x 12 e a ponta 1 pt depois dele (medido em capturas do macOS 27 a 2x)
+const BATERIA_GG: (f32, f32) = (23.0, 26.0);
+/// o contorno dos algarismos na fonte da barra, com a origem na linha de base
+unsafe fn contorno_numero(t: &str, tam: f32, peso: DWRITE_FONT_WEIGHT) -> Option<ID2D1Geometry> {
+    let mut col_ = None;
+    ui::dw().GetSystemFontCollection(&mut col_, false).ok()?;
+    let col_ = col_?;
+    let (mut i, mut ok) = (0u32, BOOL(0));
+    col_.FindFamilyName(&HSTRING::from(ui::family()), &mut i, &mut ok).ok()?;
+    if !ok.as_bool() {
+        col_.FindFamilyName(w!("Segoe UI"), &mut i, &mut ok).ok()?;
+    }
+    let face = col_.GetFontFamily(i).ok()?.GetFirstMatchingFont(peso, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL).ok()?.CreateFontFace().ok()?;
+    let cps: Vec<u32> = t.chars().map(|c| c as u32).collect();
+    let mut gs = vec![0u16; cps.len()];
+    face.GetGlyphIndices(cps.as_ptr(), cps.len() as u32, gs.as_mut_ptr()).ok()?;
+    let g = ui::d2d().CreatePathGeometry().ok()?;
+    let sk = g.Open().ok()?;
+    face.GetGlyphRunOutline(tam, gs.as_ptr(), None, None, gs.len() as u32, false, false, &sk).ok()?;
+    sk.Close().ok()?;
+    g.cast().ok()
+}
+unsafe fn poligono(p: &[(f32, f32)], x: f32, y: f32, k: f32) -> Option<ID2D1Geometry> {
+    let g = ui::d2d().CreatePathGeometry().ok()?;
+    let sk = g.Open().ok()?;
+    let v: Vec<_> = p.iter().map(|q| pt(x + q.0 * k, y + q.1 * k)).collect();
+    sk.BeginFigure(v[0], D2D1_FIGURE_BEGIN_FILLED);
+    sk.AddLines(&v[1..]);
+    sk.EndFigure(D2D1_FIGURE_END_CLOSED);
+    sk.Close().ok()?;
+    g.cast().ok()
+}
+/// a bateria do Golden Gate: cápsula sem contorno, a carga cheia e o resto a 45%, com a porcentagem (e o raio pequeno)
+/// vazada nela; sem o número, carregando, o raio grande com um vão transparente em volta
+unsafe fn draw_battery_gg(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, x: f32, cy: f32, fg: D2D1_COLOR_F, battery: BatteryStatus, inside: bool) {
+    let BatteryStatus { percent: pct, charging, energy_saver, .. } = battery;
+    let ink = col(fg.r, fg.g, fg.b, 1.0);
+    let claro = fg.r > 0.5;
+    let body = rf(x, cy - 6.0, x + BATERIA_GG.0, cy + 6.0);
+    // amarelo e vermelho do sistema (Human Interface Guidelines, Color)
+    let carga = if energy_saver {
+        col(1.0, 0.8, 0.0, 1.0)
+    } else if pct <= 20 && !charging {
+        if claro { col(1.0, 0.259, 0.271, 1.0) } else { col(1.0, 0.22, 0.235, 1.0) }
+    } else {
+        ink
+    };
+    const RAIO: [(f32, f32); 6] = [(3.3, -3.8), (0.0, 0.6), (2.1, 0.6), (1.3, 3.8), (4.7, -0.8), (2.6, -0.8)];
+    const RAIO_GRANDE: [(f32, f32); 6] = [(2.1, -6.6), (-4.5, 0.7), (-0.6, 0.7), (-2.1, 6.6), (4.5, -0.9), (0.7, -0.9)];
+    let meio = (body.left + body.right) / 2.0;
+    // o que é vazado: o número com o raio pequeno, ou só o raio grande
+    let mut vazado: Vec<ID2D1Geometry> = Vec::new();
+    let mut grande = None;
+    if inside {
+        // "100" com o raio não cabe no tamanho normal
+        let aperta = pct == 100 && charging;
+        let (tam, peso, kr) = if aperta { (9.0, DWRITE_FONT_WEIGHT_MEDIUM, 0.76) } else { (10.3, DWRITE_FONT_WEIGHT_SEMI_BOLD, 1.0) };
+        if let Some(g) = contorno_numero(&pct.to_string(), tam, peso) {
+            if let Ok(b) = g.GetBounds(None) {
+                let (larg, raio) = (b.right - b.left, if charging { 0.7 + 4.7 * kr } else { 0.0 });
+                let x0 = meio - (larg + raio) / 2.0;
+                let m = mat::trans(x0 - b.left, cy - (b.top + b.bottom) / 2.0);
+                if let Some(g) = ui::d2d().CreateTransformedGeometry(&g, &m).ok().and_then(|g| g.cast().ok()) {
+                    vazado.push(g);
+                }
+                if charging {
+                    vazado.extend(poligono(&RAIO, x0 + larg + 0.7, cy, kr));
+                }
+            }
+        }
+    } else if charging {
+        grande = poligono(&RAIO_GRANDE, meio, cy, 1.0);
+    }
+    // amarelo com a barra em texto escuro: o papel de parede claro atrás do número quase some no amarelo; vai escuro
+    let solido = energy_saver && !claro;
+    let dc: Option<ID2D1DeviceContext> = rt.cast().ok();
+    if let Some(dc) = &dc {
+        let lp = D2D1_LAYER_PARAMETERS1 { contentBounds: rf(-1e7, -1e7, 1e7, 1e7), geometricMask: std::mem::ManuallyDrop::new(None), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: mat::ident(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
+        dc.PushLayer(&lp, None);
+    }
+    let corte = body.left + BATERIA_GG.0 * pct as f32 / 100.0;
+    for (clip, cor) in [(rf(corte, body.top, body.right, body.bottom), col(fg.r, fg.g, fg.b, 0.45)), (rf(body.left, body.top, corte, body.bottom), carga)] {
+        if clip.right > clip.left {
+            rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            br.SetColor(&cor);
+            rt.FillRoundedRectangle(&rr(body, 3.9, 3.9), br);
+            rt.PopAxisAlignedClip();
+        }
+    }
+    // a ponta: meia-lua de 1,7 x 4
+    br.SetColor(&col(fg.r, fg.g, fg.b, 0.55));
+    let ponta = rf(body.right + 1.0, cy - 2.0, body.right + 2.7, cy + 2.0);
+    rt.PushAxisAlignedClip(&ponta, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    rt.FillEllipse(&D2D1_ELLIPSE { point: pt(ponta.left, cy), radiusX: 1.7, radiusY: 2.2 }, br);
+    rt.PopAxisAlignedClip();
+    if let Some(dc) = &dc {
+        let redondo = ui::d2d().CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default() }, None).ok();
+        dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+        br.SetColor(&col(0.0, 0.0, 0.0, 0.0));
+        if !solido {
+            for g in &vazado {
+                dc.FillGeometry(g, br, None);
+            }
+        }
+        if let Some(g) = &grande {
+            dc.DrawGeometry(g, br, 2.6, redondo.as_ref());
+        }
+        dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+        br.SetColor(&ink);
+        if solido {
+            for g in &vazado {
+                dc.FillGeometry(g, br, None);
+            }
+        }
+        if let Some(g) = &grande {
+            dc.FillGeometry(g, br, None);
+            dc.DrawGeometry(g, br, 0.5, redondo.as_ref());
+        }
+        dc.PopLayer();
+    }
+    br.SetColor(&fg);
+}
 unsafe fn draw_battery(
     rt: &ID2D1RenderTarget,
     br: &ID2D1SolidColorBrush,
@@ -2574,18 +2696,27 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
                 let Some(battery) = st.battery else { continue };
                 let pct = battery.percent;
                 let inside = estilo == EstiloBateria::Interno;
-                let body_width = if inside { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 }; // Sequoia: 22 com o contorno
-                let label = (estilo == EstiloBateria::Separado).then(|| format!("{pct}%"));
-                let icon_width = body_width + 3.5;
-                let bx = slot(largura_bateria(&tf_n), Kind::Batt, 0, &mut r);
-                // Sequoia: 12 de altura com o contorno (print do Mac)
-                let meia = if tema_seq() { 5.5 } else { 6.0 };
-                // Sequoia: o contorno começa na borda da caixa (o traço de 1 pt passa 0,5 do corpo)
-                let x0 = bx.left + if tema_seq() && !inside { 0.5 } else { 0.0 };
-                let body = rf(x0, hh / 2.0 - meia, x0 + body_width, hh / 2.0 + meia);
-                draw_battery(rt, &br, body, fg_or_lit(), battery, inside);
-                if let Some(label) = label {
-                    txt(rt, &label, &tf_n, rf(bx.left + icon_width + 4.0, bx.top, bx.right, bx.bottom), &br);
+                if liquid::golden() {
+                    let bx = slot(largura_bateria(&tf_n), Kind::Batt, 0, &mut r);
+                    draw_battery_gg(rt, &br, bx.right - BATERIA_GG.1, hh / 2.0, fg_or_lit(), battery, inside);
+                    // no Mac a porcentagem fica à esquerda da pilha
+                    if estilo == EstiloBateria::Separado {
+                        txt(rt, &format!("{pct}%"), &tf_n, rf(bx.left, bx.top, bx.right - BATERIA_GG.1 - 4.0, bx.bottom), &br);
+                    }
+                } else {
+                    let body_width = if inside { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 }; // Sequoia: 22 com o contorno
+                    let label = (estilo == EstiloBateria::Separado).then(|| format!("{pct}%"));
+                    let icon_width = body_width + 3.5;
+                    let bx = slot(largura_bateria(&tf_n), Kind::Batt, 0, &mut r);
+                    // Sequoia: 12 de altura com o contorno (print do Mac)
+                    let meia = if tema_seq() { 5.5 } else { 6.0 };
+                    // Sequoia: o contorno começa na borda da caixa (o traço de 1 pt passa 0,5 do corpo)
+                    let x0 = bx.left + if tema_seq() && !inside { 0.5 } else { 0.0 };
+                    let body = rf(x0, hh / 2.0 - meia, x0 + body_width, hh / 2.0 + meia);
+                    draw_battery(rt, &br, body, fg_or_lit(), battery, inside);
+                    if let Some(label) = label {
+                        txt(rt, &label, &tf_n, rf(bx.left + icon_width + 4.0, bx.top, bx.right, bx.bottom), &br);
+                    }
                 }
             }
             "barra_som" => {
@@ -3209,8 +3340,8 @@ fn largura_bateria(tf: &IDWriteTextFormat) -> f32 {
     let estilo = EstiloBateria::ler(&shell::setting(BARRA_BATERIA_ESTILO, ""), liquid::golden());
     // Sequoia: o contorno passa 0,5 do corpo e a ponta vai até 3 pt depois dele (draw_battery): 24,5 de desenho e mais 0,5
     // à direita, para o fundo do item aberto ficar a 10 e 10,5 do desenho, como no print do Mac a 2x
-    let icon_width = (if estilo == EstiloBateria::Interno { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 })
-        + if tema_seq() && estilo != EstiloBateria::Interno { 4.0 } else if tema_seq() { 3.0 } else { 3.5 };
+    let icon_width = if liquid::golden() { BATERIA_GG.1 } else { (if estilo == EstiloBateria::Interno { 25.0 } else if (!liquid::on() && !liquid::leopard()) { 21.0 } else { 22.0 })
+        + if tema_seq() && estilo != EstiloBateria::Interno { 4.0 } else if tema_seq() { 3.0 } else { 3.5 } };
     if estilo == EstiloBateria::Separado {
         icon_width + 4.0 + ui::text_width(tf, &format!("{}%", s().st.battery.map_or(0, |battery| battery.percent))).ceil()
     } else {
