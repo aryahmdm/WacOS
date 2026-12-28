@@ -2940,7 +2940,7 @@ pub fn known_folder(id: &GUID) -> String {
         }
     }
 }
-fn logo_menu() -> Vec<Item> {
+pub(crate) fn logo_menu() -> Vec<Item> {
     let mut recent: Vec<Item> = recentes().iter().take(10).enumerate().map(|(k, f)| {
         let n = f.rsplit('\\').next().unwrap_or("").trim_end_matches(".lnk").to_string();
         it(&n, 4000 + k as i32)
