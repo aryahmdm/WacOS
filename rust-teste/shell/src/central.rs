@@ -1715,17 +1715,18 @@ unsafe fn sym_peso(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, name: &st
     // Organizador Visual: três quadradinhos cheios em coluna à esquerda e um retângulo arredondado vazado à direita
     if name == "proprio.airdrop" || name == "proprio.organizador" {
         let (cx, cy, hh) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0, (r.right - r.left).min(r.bottom - r.top));
-        let wd = hh * if name == "proprio.airdrop" { 0.075 } else { 0.085 } + peso * 2.0;
+        let wd = hh * if name == "proprio.airdrop" { 0.095 } else { 0.096 } + peso * 2.0;
         if name == "proprio.airdrop" {
-            // arcos de 8,6 / 6,0 / 3,4 pt num símbolo de 19 (Finder-Control-Center.png a 2×)
-            let raio = hh * 0.475;
+            // medido no ícone do AirDrop do guia do macOS 27 (support.apple.com): três anéis igualmente espaçados,
+            // abertos ~30° para cada lado embaixo (um pouco mais no de dentro)
+            let raio = hh * 0.54;
             // a abertura embaixo deixa o desenho mais curto embaixo: desce o centro para ficar no meio do quadro
-            let cy = cy + raio * 0.146;
+            let cy = cy + raio * 0.05;
             let props = D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, ..Default::default() };
             let ss = ui::d2d().CreateStrokeStyle(&props, None).ok();
-            for k in [1.0f32, 0.67, 0.35] {
-                let rr = raio * k - wd / 2.0;
-                let (dx, dy) = (rr * 0.7071, rr * 0.7071);
+            for (k, abre) in [(0.925f32, 29.0f32), (0.65, 30.0), (0.375, 33.0)] {
+                let rr = raio * k;
+                let (dx, dy) = (rr * abre.to_radians().sin(), rr * abre.to_radians().cos());
                 if let Ok(g) = ui::d2d().CreatePathGeometry() {
                     if let Ok(sk) = g.Open() {
                         sk.BeginFigure(pt(cx - dx, cy + dy), D2D1_FIGURE_BEGIN_HOLLOW);
@@ -1736,14 +1737,14 @@ unsafe fn sym_peso(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, name: &st
                     }
                 }
             }
-            dc.FillEllipse(&ell(pt(cx, cy), raio * 0.15, raio * 0.15), br);
+            dc.FillEllipse(&ell(pt(cx, cy), raio * 0.135, raio * 0.135), br);
         } else {
             let (lw, lh) = (hh * 1.47, hh);
             let (x0, y0) = (cx - lw / 2.0, cy - lh / 2.0);
             let q = lw * 0.15;
             for i in 0..3 {
                 let y = y0 + (lh - q) * i as f32 / 2.0;
-                dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rf(x0, y, x0 + q, y + q), radiusX: q * 0.22, radiusY: q * 0.22 }, br);
+                dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rf(x0, y, x0 + q, y + q), radiusX: q * 0.08, radiusY: q * 0.08 }, br);
             }
             // Tahoe: a janela grande é a camada secundária do símbolo. No Sequoia ela é tão branca quanto os quadradinhos
             let caixa = rf(x0 + lw * 0.29 + wd / 2.0, y0 + wd / 2.0, x0 + lw - wd / 2.0, y0 + lh - wd / 2.0);
@@ -1796,11 +1797,11 @@ unsafe fn sym_peso(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, name: &st
         return;
     }
     // Captura de Tela no Golden Gate: a janela com a barra de título e a faixa cheia embaixo, como no lugar da Captura
-    // em Finder-Control-Center.png (25 × 20 pt, contorno de 1,7 na camada secundária, faixa de 15,7 × 3,5)
+    // em Finder-Control-Center.png (25 × 20 pt, contorno de 1,92 (o mesmo traço do Espelhar Tela) na camada secundária, faixa de 15,7 × 3,5)
     if name == "proprio.captura" && liquid::golden() {
         let (cx, cy) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
         let k = ((r.right - r.left) / 25.3).min((r.bottom - r.top) / 19.9);
-        let (w2, h2, t) = (25.3 * k / 2.0, 19.9 * k / 2.0, 1.7 * k);
+        let (w2, h2, t) = (25.3 * k / 2.0, 19.9 * k / 2.0, 1.92 * k);
         br.SetColor(&col(cl.r, cl.g, cl.b, cl.a * 0.55));
         let fora = rf(cx - w2 + t / 2.0, cy - h2 + t / 2.0, cx + w2 - t / 2.0, cy + h2 - t / 2.0);
         dc.DrawRoundedRectangle(&comum::rr(fora, 3.2 * k, 3.2 * k), br, t, None);
