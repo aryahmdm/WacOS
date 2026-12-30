@@ -2860,6 +2860,7 @@ fn ajustes_mudaram() {
     apply_work_area();
     mesa::settings_changed();
     widgets::settings_changed();
+    sobre::settings_changed();
     jogo::reload();
     palco::sync();
     gestos::sync();

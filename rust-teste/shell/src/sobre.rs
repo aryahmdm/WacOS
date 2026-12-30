@@ -137,8 +137,93 @@ fn processador() -> String {
         None => c,
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TipoPc {
+    Laptop,
+    Aio,
+    Mini,
+    Desktop,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ModeloSobre {
+    Pc,
+    MacBookPro,
+    MacBookAir,
+    IMac,
+    MacMini,
+    MacStudio,
+}
+/// detecta automaticamente se este PC é Laptop, All-in-One, Mini PC ou Desktop via SMBIOS Type 3 (GetSystemFirmwareTable)
+/// com fallback para presença de bateria (GetSystemPowerStatus). Zero WMI (< 0,1 ms), em cache.
+pub(crate) fn tipo_pc() -> TipoPc {
+    static TIPO: std::sync::OnceLock<TipoPc> = std::sync::OnceLock::new();
+    *TIPO.get_or_init(|| {
+        const RSMB: u32 = 0x5253_4D42; // 'RSMB'
+        extern "system" {
+            fn GetSystemFirmwareTable(provider: u32, id: u32, buf: *mut u8, size: u32) -> u32;
+        }
+        let mut chassis: Option<u8> = None;
+        unsafe {
+            let need = GetSystemFirmwareTable(RSMB, 0, std::ptr::null_mut(), 0);
+            if need > 8 && need <= 1024 * 1024 {
+                let mut buf = vec![0u8; need as usize];
+                let got = GetSystemFirmwareTable(RSMB, 0, buf.as_mut_ptr(), need) as usize;
+                // RawSMBIOSData: 8 bytes de cabeçalho, seguido das estruturas SMBIOS
+                let mut i = 8usize;
+                while i + 4 <= got {
+                    let ty = buf[i];
+                    let len = buf[i + 1] as usize;
+                    if len < 4 || i + len > got {
+                        break;
+                    }
+                    if ty == 3 && len > 5 {
+                        chassis = Some(buf[i + 5] & 0x7F);
+                        break;
+                    }
+                    if ty == 127 {
+                        break;
+                    }
+                    // pula a área de strings terminada por \0\0
+                    let mut j = i + len;
+                    while j + 1 < got && !(buf[j] == 0 && buf[j + 1] == 0) {
+                        j += 1;
+                    }
+                    i = j + 2;
+                }
+            }
+        }
+        if let Some(c) = chassis {
+            match c {
+                8 | 9 | 10 | 11 | 14 | 30 | 31 | 32 => return TipoPc::Laptop,
+                13 => return TipoPc::Aio,
+                16 | 34 | 35 | 36 => return TipoPc::Mini,
+                3 | 4 | 5 | 6 | 7 | 15 | 24 => return TipoPc::Desktop,
+                _ => {}
+            }
+        }
+        // fallback: presença de bateria indica laptop/portátil
+        let mut ps = comum::windows::Win32::System::Power::SYSTEM_POWER_STATUS::default();
+        if unsafe { comum::windows::Win32::System::Power::GetSystemPowerStatus(&mut ps) }.is_ok()
+            && ps.BatteryFlag != 128
+            && ps.BatteryFlag != 255
+        {
+            return TipoPc::Laptop;
+        }
+        TipoPc::Desktop
+    })
+}
+fn modelo_sobre() -> ModeloSobre {
+    match shell::setting("sobre_mac", "pc").as_str() {
+        "macbookpro" => ModeloSobre::MacBookPro,
+        "macbookair" => ModeloSobre::MacBookAir,
+        "imac" => ModeloSobre::IMac,
+        "macmini" => ModeloSobre::MacMini,
+        "macstudio" => ModeloSobre::MacStudio,
+        _ => ModeloSobre::Pc,
+    }
+}
 fn modo_pc() -> bool {
-    shell::setting("sobre_mac", "pc") != "macstudio"
+    modelo_sobre() == ModeloSobre::Pc
 }
 #[derive(Clone, Default)]
 struct PcInfo {
@@ -401,23 +486,45 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
             dc.DrawLine(pt(c.x - 2.6, c.y + 2.6), pt(c.x + 2.6, c.y - 2.6), &br, 1.2, None);
         }
     }
-    let pc_ = modo_pc();
-    if pc_ {
-        // este PC: o símbolo desktopcomputer em alumínio (degradê), na área da foto
-        let ar = rf(W / 2.0 - 54.0, IMG_TOP - 10.0, W / 2.0 + 54.0, IMG_TOP + 84.0);
-        let st_ = if dark { [(0.0, col(0.86, 0.86, 0.88, 1.0)), (1.0, col(0.58, 0.58, 0.61, 1.0))] } else { [(0.0, col(0.62, 0.62, 0.65, 1.0)), (1.0, col(0.36, 0.36, 0.39, 1.0))] };
-        let ok = grad(dc, pt(0.0, ar.top), pt(0.0, ar.bottom), &st_).is_some_and(|lb| simbolo::draw(&rt, "desktopcomputer", ar, &lb.cast().unwrap()));
-        if !ok {
-            draw_mac_studio(dc, (W - IMG_W) / 2.0, IMG_TOP);
-        }
-    } else {
-        let png = ui::pack_icon("macstudio");
-        match ui::load_png(&png).and_then(|i| ui::bitmap(&rt, i.w, i.h, &i.px).map(|b| (b, i.w, i.h))) {
-            Some((b, pw, ph)) => {
-                let ih = IMG_W * ph as f32 / pw as f32;
-                dc.DrawBitmap(&b, Some(&rf((W - IMG_W) / 2.0, IMG_TOP, (W + IMG_W) / 2.0, IMG_TOP + ih)), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None);
+    let mod_ = modelo_sobre();
+    let pc_ = mod_ == ModeloSobre::Pc;
+    let icon_key = match mod_ {
+        ModeloSobre::Pc => match tipo_pc() {
+            TipoPc::Laptop => "macbookpro",
+            TipoPc::Aio => "imac",
+            TipoPc::Mini => "macmini",
+            TipoPc::Desktop => "macstudio",
+        },
+        ModeloSobre::MacBookPro => "macbookpro",
+        ModeloSobre::MacBookAir => "macbookair",
+        ModeloSobre::IMac => "imac",
+        ModeloSobre::MacMini => "macmini",
+        ModeloSobre::MacStudio => "macstudio",
+    };
+    let (max_w, max_h, cy_img) = match icon_key {
+        "macbookpro" | "macbookair" => (160.0f32, 98.0f32, 132.0f32),
+        "imac" => (142.0f32, 118.0f32, 130.0f32),
+        "macmini" => (136.0f32, 56.0f32, 134.0f32),
+        _ => (IMG_W, IMG_H + 8.0, IMG_TOP + IMG_H / 2.0),
+    };
+    let png = ui::pack_icon(icon_key);
+    let drew = ui::load_png(&png).and_then(|i| ui::bitmap(&rt, i.w, i.h, &i.px).map(|b| (b, i.w, i.h))).is_some_and(|(b, pw, ph)| {
+        let s = (max_w / pw as f32).min(max_h / ph as f32);
+        let (dw, dh) = (pw as f32 * s, ph as f32 * s);
+        let (x0, y0) = ((W - dw) / 2.0, cy_img - dh / 2.0);
+        dc.DrawBitmap(&b, Some(&rf(x0, y0, x0 + dw, y0 + dh)), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None);
+        true
+    });
+    if !drew {
+        if pc_ {
+            let ar = rf(W / 2.0 - 54.0, IMG_TOP - 10.0, W / 2.0 + 54.0, IMG_TOP + 84.0);
+            let st_ = if dark { [(0.0, col(0.86, 0.86, 0.88, 1.0)), (1.0, col(0.58, 0.58, 0.61, 1.0))] } else { [(0.0, col(0.62, 0.62, 0.65, 1.0)), (1.0, col(0.36, 0.36, 0.39, 1.0))] };
+            let ok = grad(dc, pt(0.0, ar.top), pt(0.0, ar.bottom), &st_).is_some_and(|lb| simbolo::draw(&rt, "desktopcomputer", ar, &lb.cast().unwrap()));
+            if !ok {
+                draw_mac_studio(dc, (W - IMG_W) / 2.0, IMG_TOP);
             }
-            None => draw_mac_studio(dc, (W - IMG_W) / 2.0, IMG_TOP),
+        } else {
+            draw_mac_studio(dc, (W - IMG_W) / 2.0, IMG_TOP);
         }
     }
     let text1 = if dark { col(1.0, 1.0, 1.0, 0.92) } else { col(0.0, 0.0, 0.0, 0.86) };
@@ -425,6 +532,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
     let c = DWRITE_TEXT_ALIGNMENT_CENTER;
     let info = pc_info();
     let tcy = title_cy();
+    let has_sub;
     if pc_ {
         // o modelo no título, diminuindo até caber; o fabricante na linha do ano
         let mut size = 21.5f32;
@@ -432,14 +540,24 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
             size -= 0.5;
         }
         text(dc, &br, &info.modelo, size, DWRITE_FONT_WEIGHT_BOLD, c, rf(14.0, tcy - 16.0, W - 14.0, tcy + 16.0), text1, false, true);
-        if !info.fabricante.is_empty() {
+        has_sub = !info.fabricante.is_empty();
+        if has_sub {
             let y = if gg() { tcy + 19.0 } else { YEAR_CY };
             text(dc, &br, &info.fabricante, 11.0, DWRITE_FONT_WEIGHT_NORMAL, c, rf(14.0, y - 8.0, W - 14.0, y + 8.0), text2, false, false);
         }
     } else {
-        text(dc, &br, "Mac Studio", 21.5, DWRITE_FONT_WEIGHT_BOLD, c, rf(0.0, tcy - 16.0, W, tcy + 16.0), text1, false, true);
-        if !gg() {
-            text(dc, &br, "2025", 11.0, DWRITE_FONT_WEIGHT_NORMAL, c, rf(0.0, YEAR_CY - 8.0, W, YEAR_CY + 8.0), text2, false, false); // macOS 27: sem o ano
+        let (titulo, sub) = match mod_ {
+            ModeloSobre::MacBookPro => ("MacBook Pro", "14-inch, M6"),
+            ModeloSobre::MacBookAir => ("MacBook Air", "13-inch, M5"),
+            ModeloSobre::IMac => ("iMac", "24-inch, M4"),
+            ModeloSobre::MacMini => ("Mac mini", "2024"),
+            ModeloSobre::MacStudio | ModeloSobre::Pc => ("Mac Studio", if gg() { "" } else { "2025" }),
+        };
+        text(dc, &br, titulo, 21.5, DWRITE_FONT_WEIGHT_BOLD, c, rf(0.0, tcy - 16.0, W, tcy + 16.0), text1, false, true);
+        has_sub = !sub.is_empty();
+        if has_sub {
+            let y = if gg() { tcy + 19.0 } else { YEAR_CY };
+            text(dc, &br, sub, 11.0, DWRITE_FONT_WEIGHT_NORMAL, c, rf(0.0, y - 8.0, W, y + 8.0), text2, false, false);
         }
     }
     let rows: Vec<(String, String)> = if pc_ {
@@ -457,9 +575,16 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
         } else {
             "Sequoia 15.3"
         };
-        vec![("Chip".into(), "Apple M4 Max".into()), (tr("Memória"), tr("128 GB")), (tr("Número de série"), st.serial.clone()), ("macOS".into(), mac.into())]
+        let (chip, ram) = match mod_ {
+            ModeloSobre::MacBookPro => ("Apple M6 Pro", "36 GB"),
+            ModeloSobre::MacBookAir => ("Apple M5", "16 GB"),
+            ModeloSobre::IMac => ("Apple M4", "24 GB"),
+            ModeloSobre::MacMini => ("Apple M4 Pro", "32 GB"),
+            ModeloSobre::MacStudio | ModeloSobre::Pc => ("Apple M4 Max", "128 GB"),
+        };
+        vec![("Chip".into(), chip.into()), (tr("Memória"), tr(ram)), (tr("Número de série"), st.serial.clone()), ("macOS".into(), mac.into())]
     };
-    let (row0, pitch) = (if gg() { 285.5 } else { 295.7 } + if pc_ && gg() { 6.0 } else { 0.0 }, if gg() { 16.0 } else { 15.2 });
+    let (row0, pitch) = (if gg() { 285.5 } else { 295.7 } + if has_sub && gg() { 6.0 } else { 0.0 }, if gg() { 16.0 } else { 15.2 });
     let split = if pc_ { 96.0 } else { COL_SPLIT };
     for (i, (a, b)) in rows.iter().enumerate() {
         let cy = row0 + i as f32 * pitch;
@@ -713,6 +838,12 @@ pub fn show() {
     }
     st.active = true;
     paint();
+}
+pub fn settings_changed() {
+    let st = s();
+    if !st.wnd.0.is_null() && unsafe { IsWindowVisible(st.wnd).as_bool() } {
+        paint();
+    }
 }
 /// modo foto: a janela aberta no lugar dela (centro, um quarto da altura da área de trabalho)
 pub fn foto(tela_w: f32, tela_h: f32) {

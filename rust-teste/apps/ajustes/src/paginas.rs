@@ -641,25 +641,119 @@ pub fn energia() -> Page {
     p
 }
 
+fn pc_icon_key() -> &'static str {
+    static KEY: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    *KEY.get_or_init(|| {
+        const RSMB: u32 = 0x5253_4D42;
+        extern "system" {
+            fn GetSystemFirmwareTable(provider: u32, id: u32, buf: *mut u8, size: u32) -> u32;
+        }
+        let mut chassis: Option<u8> = None;
+        unsafe {
+            let need = GetSystemFirmwareTable(RSMB, 0, std::ptr::null_mut(), 0);
+            if need > 8 && need <= 1024 * 1024 {
+                let mut buf = vec![0u8; need as usize];
+                let got = GetSystemFirmwareTable(RSMB, 0, buf.as_mut_ptr(), need) as usize;
+                let mut i = 8usize;
+                while i + 4 <= got {
+                    let ty = buf[i];
+                    let len = buf[i + 1] as usize;
+                    if len < 4 || i + len > got {
+                        break;
+                    }
+                    if ty == 3 && len > 5 {
+                        chassis = Some(buf[i + 5] & 0x7F);
+                        break;
+                    }
+                    if ty == 127 {
+                        break;
+                    }
+                    let mut j = i + len;
+                    while j + 1 < got && !(buf[j] == 0 && buf[j + 1] == 0) {
+                        j += 1;
+                    }
+                    i = j + 2;
+                }
+            }
+        }
+        if let Some(ch) = chassis {
+            match ch {
+                8 | 9 | 10 | 11 | 14 | 30 | 31 | 32 => return "macbookpro",
+                13 => return "imac",
+                16 | 34 | 35 | 36 => return "macmini",
+                3 | 4 | 5 | 6 | 7 | 15 | 24 => return "macstudio",
+                _ => {}
+            }
+        }
+        let mut ps = comum::windows::Win32::System::Power::SYSTEM_POWER_STATUS::default();
+        if unsafe { comum::windows::Win32::System::Power::GetSystemPowerStatus(&mut ps) }.is_ok()
+            && ps.BatteryFlag != 128
+            && ps.BatteryFlag != 255
+        {
+            return "macbookpro";
+        }
+        "macstudio"
+    })
+}
+
 // ================= Geral
 pub fn sobre() -> Page {
     let i = sys::about();
     let mut p = Page::default();
     let model = if i.model.is_empty() { "PC".to_string() } else { i.model.clone() };
-    let head = custom(150.0, move |c, rr| unsafe {
+    let head = custom(154.0, move |c, rr| unsafe {
         let cx = (rr.left + rr.right) / 2.0;
-        // monitor desenhado (no lugar da foto do Mac)
-        let scr = rf(cx - 52.0, rr.top + 14.0, cx + 52.0, rr.top + 80.0);
-        fill_rr(c, scr, 5.0, col(0.12, 0.12, 0.13, 1.0));
-        if let Some(lg) = gradient(c, &[(0.0, col(0.24, 0.55, 0.95, 1.0)), (1.0, col(0.55, 0.32, 0.85, 1.0))], pt(scr.left, scr.top), pt(scr.right, scr.bottom)) {
-            c.rt.FillRoundedRectangle(&comum::rr(rf(scr.left + 3.0, scr.top + 3.0, scr.right - 3.0, scr.bottom - 3.0), 3.0, 3.0), &lg);
+        let sel = setting("sobre_mac", "pc");
+        let icon_key = match sel.as_str() {
+            "macbookpro" => "macbookpro",
+            "macbookair" => "macbookair",
+            "imac" => "imac",
+            "macmini" => "macmini",
+            "macstudio" => "macstudio",
+            _ => pc_icon_key(),
+        };
+        let path = install_dir().join("icones").join("sequoia").join(format!("{icon_key}.png")).to_string_lossy().to_string();
+        let (max_w, max_h, cy_img) = match icon_key {
+            "macbookpro" | "macbookair" => (136.0f32, 84.0f32, rr.top + 54.0),
+            "imac" => (124.0f32, 92.0f32, rr.top + 53.0),
+            "macmini" => (124.0f32, 52.0f32, rr.top + 56.0),
+            _ => (130.0f32, 66.0f32, rr.top + 55.0),
+        };
+        let drew = if let Some(b) = bitmap_from_file(&path, 512) {
+            let sz = b.GetSize();
+            if sz.width > 0.0 && sz.height > 0.0 {
+                let s = (max_w / sz.width).min(max_h / sz.height);
+                let (bw, bh) = (sz.width * s, sz.height * s);
+                c.rt.DrawBitmap(&b, Some(&rf(cx - bw / 2.0, cy_img - bh / 2.0, cx + bw / 2.0, cy_img + bh / 2.0)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if !drew {
+            // fallback: monitor desenhado
+            let scr = rf(cx - 52.0, rr.top + 14.0, cx + 52.0, rr.top + 80.0);
+            fill_rr(c, scr, 5.0, col(0.12, 0.12, 0.13, 1.0));
+            if let Some(lg) = gradient(c, &[(0.0, col(0.24, 0.55, 0.95, 1.0)), (1.0, col(0.55, 0.32, 0.85, 1.0))], pt(scr.left, scr.top), pt(scr.right, scr.bottom)) {
+                c.rt.FillRoundedRectangle(&comum::rr(rf(scr.left + 3.0, scr.top + 3.0, scr.right - 3.0, scr.bottom - 3.0), 3.0, 3.0), &lg);
+            }
+            c.br.SetColor(&if c.dark { col(0.6, 0.6, 0.62, 1.0) } else { col(0.72, 0.72, 0.74, 1.0) });
+            c.rt.FillRectangle(&rf(cx - 8.0, scr.bottom, cx + 8.0, scr.bottom + 12.0), &c.br);
+            c.rt.FillRoundedRectangle(&comum::rr(rf(cx - 24.0, scr.bottom + 11.0, cx + 24.0, scr.bottom + 15.0), 2.0, 2.0), &c.br);
         }
-        c.br.SetColor(&if c.dark { col(0.6, 0.6, 0.62, 1.0) } else { col(0.72, 0.72, 0.74, 1.0) });
-        c.rt.FillRectangle(&rf(cx - 8.0, scr.bottom, cx + 8.0, scr.bottom + 12.0), &c.br);
-        c.rt.FillRoundedRectangle(&comum::rr(rf(cx - 24.0, scr.bottom + 11.0, cx + 24.0, scr.bottom + 15.0), 2.0, 2.0), &c.br);
+        let title_str = match sel.as_str() {
+            "macbookpro" => "MacBook Pro",
+            "macbookair" => "MacBook Air",
+            "imac" => "iMac",
+            "macmini" => "Mac mini",
+            "macstudio" => "Mac Studio",
+            _ => model.as_str(),
+        };
         if let Some(tf) = display_fmt(20.0, DWRITE_FONT_WEIGHT_BOLD) {
             let _ = comum::cjk::alinhar(&tf, DWRITE_TEXT_ALIGNMENT_CENTER);
-            text(c, &model, rf(rr.left, rr.top + 102.0, rr.right, rr.top + 128.0), &tf, c.text);
+            text(c, title_str, rf(rr.left, rr.top + 106.0, rr.right, rr.top + 132.0), &tf, c.text);
         }
     });
     p.groups.push(plain(head));
@@ -678,9 +772,18 @@ pub fn sobre() -> Page {
     if !disks.is_empty() {
         p.groups.push(g(disks, "Armazenamento", ""));
     }
-    // o que o "Sobre Este Mac" do menu da Apple mostra (sobre_mac=, src\shell\sobre.cpp): este PC ou o Mac Studio de enfeite
+    // o que o "Sobre Este Mac" do menu da Apple mostra (sobre_mac=, src\shell\sobre.rs): este PC (detectado via SMBIOS) ou modelos Mac
+    const SOBRE_OPCOES: [&str; 6] = ["pc", "macbookpro", "macbookair", "imac", "macmini", "macstudio"];
     p.groups.push(g(vec![
-        popup("Sobre Este Mac mostra", &["Este PC", "Mac Studio"], || (setting("sobre_mac", "pc") == "macstudio") as i32, |i| set_setting("sobre_mac", if i == 1 { "macstudio" } else { "pc" })),
+        popup(
+            "Sobre Este Mac mostra",
+            &["Este PC", "MacBook Pro", "MacBook Air", "iMac", "Mac mini", "Mac Studio"],
+            || {
+                let v = setting("sobre_mac", "pc");
+                SOBRE_OPCOES.iter().position(|&k| k == v).unwrap_or(0) as i32
+            },
+            |i| set_setting("sobre_mac", SOBRE_OPCOES.get(i as usize).copied().unwrap_or("pc")),
+        ),
         note("A janela do menu da Apple: os dados reais deste computador ou um Mac Studio de enfeite."),
     ], "Menu da Apple", ""));
     p.groups.push(plain(buttons(vec![("Relatório do Sistema…", f0(|| {

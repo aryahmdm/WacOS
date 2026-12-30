@@ -3011,10 +3011,18 @@ fn open_finder(args: &str) {
     }
 }
 pub(crate) fn icone_pc() -> &'static str {
-    if shell::setting("sobre_mac", "pc") == "macstudio" {
-        "pack:macstudio"
-    } else {
-        "sym:pc"
+    match shell::setting("sobre_mac", "pc").as_str() {
+        "macbookpro" => "pack:macbookpro",
+        "macbookair" => "pack:macbookair",
+        "imac" => "pack:imac",
+        "macmini" => "pack:macmini",
+        "macstudio" => "pack:macstudio",
+        _ => match crate::sobre::tipo_pc() {
+            crate::sobre::TipoPc::Laptop => "pack:macbookpro",
+            crate::sobre::TipoPc::Aio => "pack:imac",
+            crate::sobre::TipoPc::Mini => "pack:macmini",
+            crate::sobre::TipoPc::Desktop => "sym:pc",
+        },
     }
 }
 /// uma ação do menu da Apple vinda de fora (o Win+X do Mac: Repouso, Reiniciar…, Desligar…, Bloquear, Encerrar Sessão…)
