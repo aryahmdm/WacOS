@@ -612,6 +612,7 @@ fn tglass_end(opacity: f32, visible: bool) {
 // ---- véu suave (central_veu=1, desligado por padrão): em volta da Central embaça levemente, forte no canto de cima à direita
 struct Veil {
     w: HWND,
+    rect: RECT,
     target: Option<DesktopWindowTarget>,
     root: Option<ContainerVisual>,
     blur_mask: Option<CompositionMaskBrush>,
@@ -619,6 +620,7 @@ struct Veil {
 }
 static VEIL: Global<Veil> = Global::new(Veil {
     w: HWND(std::ptr::null_mut()),
+    rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
     target: None,
     root: None,
     blur_mask: None,
@@ -664,8 +666,9 @@ fn veil_create(hi: HINSTANCE) {
         root.SetOpacity(0.0)?;
         let make_mask = || -> Result<CompositionRadialGradientBrush> {
             let rg = comp.CreateRadialGradientBrush()?;
-            rg.SetEllipseCenter(Vector2 { X: 1.0, Y: 0.0 })?;
-            rg.SetEllipseRadius(Vector2 { X: 1.0, Y: 1.0 })?;
+            // Centrado no top-center da Central (dentro do retângulo assimétrico do véu: ~78% da largura)
+            rg.SetEllipseCenter(Vector2 { X: 0.78, Y: 0.0 })?;
+            rg.SetEllipseRadius(Vector2 { X: 0.85, Y: 1.0 })?;
             for (o, a) in [(0.0, 1.0f32), (0.52, 0.85), (0.80, 0.35), (1.0, 0.0)] {
                 rg.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(o, Color { A: (a * 255.0).round() as u8, R: 255, G: 255, B: 255 })?)?;
             }
@@ -713,7 +716,7 @@ fn veil_update_style() {
         }
     }
 }
-fn veil_show(cc: RECT, below: HWND) {
+fn veil_show(cc: RECT, below: HWND, mo: anim::Panel, cc_cx: f32) {
     let v = VEIL.get();
     if v.root.is_none() || !veil_enabled() {
         veil_hide();
@@ -734,13 +737,44 @@ fn veil_show(cc: RECT, below: HWND) {
             right: mi.rcMonitor.right,
             bottom: bottom_lim.min(cc.bottom + hh / 2).max(top + 100),
         };
+        v.rect = r;
+        // Aplica opacidade/escala iniciais ANTES do SWP_SHOWWINDOW para não piscar opaco no 1º quadro
+        veil_anim(mo, cc_cx);
         let _ = SetWindowPos(v.w, below, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 }
-fn veil_opacity(o: f32) {
-    if let Some(r) = &VEIL.get().root {
-        let _ = r.SetOpacity(o);
+fn glass_fade(mo: anim::Panel) -> f32 {
+    if mo.done || anim::reduce_motion() {
+        return mo.fade.clamp(0.0, 1.0);
     }
+    let p_scale = ((mo.scale - 0.10) / 0.90).clamp(0.0, 1.0);
+    (mo.fade * p_scale.powf(0.65)).clamp(0.0, 1.0)
+}
+fn veil_anim(mo: anim::Panel, cc_cx: f32) {
+    let v = VEIL.get();
+    let Some(r) = &v.root else { return };
+    if anim::reduce_motion() {
+        let _ = r.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
+        let _ = r.SetOpacity(mo.fade.clamp(0.0, 1.0));
+        return;
+    }
+    // Transição orgânica do fundo desfocado acompanhando a mola do painel (sem o snap instantâneo de ~30 ms):
+    // expande suavemente a partir do ícone da Central (top-center) ao abrir e se recolhe ao fechar
+    let p_scale = ((mo.scale - 0.10) / 0.90).clamp(0.0, 1.0);
+    let p = if mo.done { mo.fade.clamp(0.0, 1.0) } else { (mo.fade * p_scale.powf(1.25)).clamp(0.0, 1.0) };
+    let sc = if mo.done { 1.0 } else { 0.35 + 0.65 * p_scale };
+    let vw = (v.rect.right - v.rect.left).max(1) as f32;
+    let vh = (v.rect.bottom - v.rect.top).max(1) as f32;
+    let mut wr = RECT::default();
+    let vx = if unsafe { GetWindowRect(c().wnd, &mut wr) }.is_ok() && wr.right > wr.left {
+        (wr.left as f32 + cc_cx - v.rect.left as f32).clamp(0.0, vw)
+    } else {
+        vw * 0.78
+    };
+    let vy = if menubar::embaixo() { vh } else { 0.0 };
+    let _ = r.SetCenterPoint(Vector3 { X: vx, Y: vy, Z: 0.0 });
+    let _ = r.SetScale(Vector3 { X: sc, Y: sc, Z: 1.0 });
+    let _ = r.SetOpacity(p);
 }
 fn veil_hide() {
     let w = VEIL.get().w;
@@ -2191,6 +2225,61 @@ fn refresh_art(dc: &ID2D1DeviceContext, st: &State) {
         c().art = if st.art.is_empty() { None } else { ui::bitmap(&rt_of(dc), st.art_w, st.art_h, &st.art) };
     }
 }
+/// ponto de ancoragem da animação de abertura/fechamento da Central: sai exatamente do centro do ícone
+/// da Central de Controle na barra de menus (top-center), caindo para o centro do topo se o ícone não estiver visível
+fn cc_pivot(wpx: i32, hpx: i32) -> (f32, f32) {
+    let wf = wpx.max(1) as f32;
+    let cx = if let Some(ic) = menubar::cc_icon() {
+        let mut wr = RECT::default();
+        if unsafe { GetWindowRect(c().wnd, &mut wr) }.is_ok() && wr.right > wr.left {
+            let rel = ((ic.left + ic.right) / 2 - wr.left) as f32;
+            rel.clamp(wf * 0.25, wf * 0.75)
+        } else {
+            wf * 0.50
+        }
+    } else {
+        wf * 0.50
+    };
+    let cy = if menubar::embaixo() { hpx as f32 } else { 0.0 };
+    (cx, cy)
+}
+/// desfoque óptico sutil de entrada/saída estilo macOS Liquid Glass (~8 pt → 0 pt, 0 % de custo após assentar)
+fn blur_entrada(mo: anim::Panel) -> f32 {
+    if mo.done || anim::reduce_motion() {
+        return 0.0;
+    }
+    let p_scale = ((mo.scale - 0.10) / 0.90).clamp(0.0, 1.0);
+    let prog = mo.fade.min(p_scale).clamp(0.0, 1.0);
+    let inv = 1.0 - prog;
+    8.0 * inv * inv
+}
+/// desenha com GaussianBlur na GPU apenas durante a animação de entrada/saída; quando `sigma < 0.15`, desenha direto
+unsafe fn draw_with_blur(dc: &ID2D1DeviceContext, sigma: f32, draw: impl FnOnce(&ID2D1DeviceContext)) {
+    if sigma < 0.15 {
+        draw(dc);
+        return;
+    }
+    let Ok(cl) = dc.CreateCommandList() else {
+        draw(dc);
+        return;
+    };
+    let alvo = dc.GetTarget().ok();
+    dc.SetTarget(&cl);
+    draw(dc);
+    dc.SetTarget(alvo.as_ref());
+    let _ = cl.Close();
+    if let Ok(blur) = dc.CreateEffect(&CLSID_D2D1GaussianBlur) {
+        blur.SetInput(0, &cl, true);
+        let _ = blur.SetValue(0, D2D1_PROPERTY_TYPE_FLOAT, &sigma.to_le_bytes()); // STANDARD_DEVIATION
+        let _ = blur.SetValue(1, D2D1_PROPERTY_TYPE_ENUM, &0u32.to_le_bytes()); // OPTIMIZATION: SPEED
+        let _ = blur.SetValue(2, D2D1_PROPERTY_TYPE_ENUM, &0u32.to_le_bytes()); // BORDER_MODE: SOFT
+        if let Ok(img) = blur.GetOutput() {
+            dc.DrawImage(&img, None, None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
+            return;
+        }
+    }
+    dc.DrawImage(&cl, None, None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
+}
 fn paint() {
     let cs = c();
     if !cs.open && !cs.closing && cs.foto.is_none() {
@@ -2207,20 +2296,22 @@ fn paint() {
         cs.s.foto_pos = fp;
     }
     let Some(dc) = ui::gpu_begin(&mut cs.s, wpx, hpx, k) else { return };
+    let mo = motion();
+    let sigma = if cs.foto.is_none() && !liquid::leopard() { blur_entrada(mo) } else { 0.0 };
     unsafe {
-        paint_sequoia(&dc, wpx);
+        draw_with_blur(&dc, sigma, |d| paint_sequoia(d, wpx));
     }
     ui::gpu_end(&mut cs.s);
     if cs.foto.is_some() {
         return;
     }
-    let mo = motion();
-    let (pvx, pvy) = (wpx as f32 * 0.80, 0.0);
+    let (pvx, pvy) = cc_pivot(wpx, hpx);
+    let gf = glass_fade(mo);
     ui::gpu_scale(&cs.s, mo.scale, pvx, pvy);
     if cs.glass && !liquid::leopard() {
-        backdrop::fade(cs.back, mo.fade, mo.scale, pvx, pvy);
+        backdrop::fade(cs.back, gf, mo.scale, pvx, pvy);
     }
-    veil_opacity(mo.fade);
+    veil_anim(mo, pvx);
 }
 unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, _wpx: i32) {
     let cs = c();
@@ -2474,10 +2565,14 @@ fn place() {
             y = mi.rcMonitor.top.max(mi.rcMonitor.bottom - baixo - hpx - (6.0 * k).round() as i32);
         }
         let _ = SetWindowPos(cs.wnd, HWND_TOPMOST, x, y, wpx, hpx, SWP_NOACTIVATE);
+        let mo = motion();
+        let (pvx, pvy) = cc_pivot(wpx, hpx);
+        if cs.glass && !liquid::leopard() {
+            backdrop::fade(cs.back, glass_fade(mo), mo.scale, pvx, pvy);
+        }
         let _ = SetWindowPos(cs.back, cs.wnd, x, y, wpx, hpx, SWP_NOACTIVATE | if liquid::leopard() { SET_WINDOW_POS_FLAGS(0) } else { SWP_SHOWWINDOW });
         if veil_enabled() {
-            veil_opacity(motion().fade);
-            veil_show(RECT { left: x, top: y, right: x + wpx, bottom: y + hpx }, cs.back);
+            veil_show(RECT { left: x, top: y, right: x + wpx, bottom: y + hpx }, cs.back, mo, pvx);
         } else {
             veil_hide();
         }
@@ -3326,18 +3421,20 @@ fn paint_tahoe() {
     }
     let Some(dc) = ui::gpu_begin(&mut cs.s, wpx, hpx, k) else { return };
     let mo = motion();
+    let sigma = if cs.foto.is_none() { blur_entrada(mo) } else { 0.0 };
     let mut pieces: Vec<backdrop::Piece> = Vec::new();
     unsafe {
-        paint_tahoe_on(&dc, k, w_, mo.fade, &mut pieces);
+        draw_with_blur(&dc, sigma, |d| paint_tahoe_on(d, k, w_, mo.fade, &mut pieces));
     }
     ui::gpu_end(&mut cs.s);
     if cs.foto.is_some() {
         return;
     }
     let real = backdrop::real();
-    tglass_end(mo.fade, !real);
-    veil_opacity(mo.fade);
-    let (cx, cy) = (wpx as f32 * 0.80, 0.0);
+    let (cx, cy) = cc_pivot(wpx, hpx);
+    let gf = glass_fade(mo);
+    tglass_end(gf, !real);
+    veil_anim(mo, cx);
     ui::gpu_scale(&cs.s, mo.scale, cx, cy);
     if cs.glass {
         if real {
@@ -3345,7 +3442,7 @@ fn paint_tahoe() {
         } else {
             backdrop::set(cs.back, 0.0, 0.0, 0.0, colors().tint);
         }
-        backdrop::fade(cs.back, mo.fade, mo.scale, cx, cy);
+        backdrop::fade(cs.back, gf, mo.scale, cx, cy);
     }
 }
 /// vidro "clear" da Central do macOS 26, medido na tela (seções 52 e 60): 31 % de um cinza 0,29 por cima do desfoque

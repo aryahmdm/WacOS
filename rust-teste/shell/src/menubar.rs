@@ -4525,6 +4525,18 @@ pub fn sound_icon() -> Option<RECT> {
     }
     Some(RECT { left: wr.left + (h.r.left * sc).round() as i32, top: wr.top, right: wr.left + (h.r.right * sc).round() as i32, bottom: wr.bottom })
 }
+pub fn cc_icon() -> Option<RECT> {
+    if s().bar.0.is_null() || !unsafe { IsWindowVisible(cur()).as_bool() } {
+        return None;
+    }
+    let h = bs().hits.iter().find(|h| h.kind == Kind::Cc)?;
+    let sc = ui::scale(cur());
+    let mut wr = RECT::default();
+    unsafe {
+        let _ = GetWindowRect(cur(), &mut wr);
+    }
+    Some(RECT { left: wr.left + (h.r.left * sc).round() as i32, top: wr.top, right: wr.left + (h.r.right * sc).round() as i32, bottom: wr.bottom })
+}
 pub fn apply_theme() {
     if s().bar.0.is_null() {
         return;
